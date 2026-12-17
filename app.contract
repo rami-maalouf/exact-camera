@@ -1,0 +1,100 @@
+// Camera Deck: the view. app.ts reads the Sony camera through the Alpha Camera REST API server
+// that runs on this Mac (port 8080), and writes each change the moment it is tapped. Colours,
+// fonts and sizes are left unsaid, so the platform supplies them.
+use EmptyState from "exact:content"
+
+routes nav
+  home "/"
+
+// One camera setting: its title, its value as the camera shows it, and whether this mode lets
+// the person change it. `hint` says why it can't be changed, or why a read failed.
+shape Setting
+  name: string
+  title: string
+  label: string
+  writable: bool
+  hint: string
+
+// The camera as the app found it. `state` is "ready", or why there is nothing to show yet:
+// "offline" (the camera server isn't running), "nocamera" or "error".
+shape Camera
+  state: string
+  message: string
+  model: string
+  battery: string
+  card: string
+  status: string
+  settings: Setting[]
+
+shape Reply
+  ok: bool
+  error: string
+
+component CameraDeck
+  resource cam = loadCamera() as shape Camera else empty()
+  // One step at a time: a second tap waits for the first to land, so quick taps all count.
+  mutation changed as shape Reply queue refreshes cam
+  derive refusal = match changed { case some(r) => r.error, case none => "" }
+  derive headline = cam.state == "offline" ? "Camera Server Isn’t Running" : cam.state == "nocamera" ? "No Camera Found" : "Can’t Read the Camera"
+
+  task poll mount
+    every(2000, pull)
+
+  action pull
+    refresh cam
+  action nudge(name: string, dir: number)
+    send changed = stepSetting(name, dir)
+
+  view
+    main testId="root" width="100%" height="100%"
+      column position="absolute" inset=0 display="flex" flex-direction="column"
+        header display="flex" align-items="center" padding="8px 16px"
+          text "Camera Deck" role="heading" aria-level=1 flex=1
+          button press=pull aria-label="Refresh" testId="refresh"
+            image "symbol:refresh"
+        if cam.state != "ready"
+          column flex=1 min-height=0 justify-content="center" align-items="center" padding=16 gap=16
+            EmptyState(symbol="symbol:camera", title=headline, message=cam.message)
+              button press=pull buttonStyle="filled" testId="retry"
+                text "Try Again"
+        else
+          list id="camera" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+            section
+              row
+                text "Camera"
+                text cam.model color="-exact-secondary-label" testId="model"
+              row
+                text "Battery"
+                text cam.battery color="-exact-secondary-label" testId="battery"
+              row
+                text "Card"
+                text cam.card color="-exact-secondary-label" testId="card"
+              row
+                text "Status"
+                text cam.status color="-exact-secondary-label" testId="status"
+            section
+              header
+                text "Exposure and picture"
+              for s in cam.settings key=s.name
+                SettingRow(setting=s, less=nudge(s.name, -1), more=nudge(s.name, 1))
+              footer
+                text refusal color="-exact-system-red" testId="refusal"
+
+// One setting: its title and the reason it can't change (if so), with − and + on the right.
+// The value is the camera's own text; a tap sends the next or previous value the camera offers.
+component SettingRow
+  props
+    setting: Setting
+    less: action
+    more: action
+  view
+    row
+      column flex=1 min-width=0 gap=2
+        text setting.title testId=`${setting.name}-title`
+        if setting.hint != ""
+          text setting.hint font="-exact-footnote" color="-exact-secondary-label" testId=`${setting.name}-hint`
+      button press=less disabled=(not setting.writable) aria-label=`Lower ${setting.title}` testId=`${setting.name}-less`
+        image "symbol:minus"
+      text setting.label min-width="6.5rem" testId=`${setting.name}-value`
+      button press=more disabled=(not setting.writable) aria-label=`Raise ${setting.title}` testId=`${setting.name}-more`
+        image "symbol:add"

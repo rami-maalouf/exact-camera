@@ -1,0 +1,67 @@
+// Run by `test` or `verify`. The fake camera server (tools/fake-camera.ts) starts on the app's port
+// for the run, in the state the camera starts in: aperture (A) mode, f/5.6, 1/125, ISO 100, 0.0 EV.
+
+test "the camera's settings are read, and a tap sends the next value the camera offers"
+  clock data
+  expect text "model" == "ZV-E10M2"
+  expect text "battery" == "84%"
+  expect text "aperture-value" == "f/5.6"
+  expect text "iso-value" == "100"
+  tap "aperture-more"
+  clock data
+  expect text "aperture-value" == "f/6.3"
+  tap "aperture-less"
+  tap "aperture-less"
+  clock data
+  expect text "aperture-value" == "f/5"
+  tap "aperture-more"
+  clock data
+  expect text "aperture-value" == "f/5.6"
+
+test "shutter speed is locked in aperture mode, and the row says how to unlock it"
+  clock data
+  expect disabled "shutter-speed-more"
+  expect disabled "shutter-speed-less"
+  expect text "shutter-speed-hint" == "Turn the mode dial to M or S to set the shutter speed."
+  expect enabled "aperture-more"
+
+test "brightness moves in a third of a stop"
+  clock data
+  tap "exposure-compensation-more"
+  clock data
+  expect text "exposure-compensation-value" == "+0.3 EV"
+  tap "exposure-compensation-more"
+  clock data
+  expect text "exposure-compensation-value" == "+0.7 EV"
+  tap "exposure-compensation-less"
+  tap "exposure-compensation-less"
+  clock data
+  expect text "exposure-compensation-value" == "0.0 EV"
+
+test "the end of a list says so, in red under the settings"
+  clock data
+  tap "white-balance-less"
+  clock data
+  expect text "white-balance-value" == "Auto"
+  expect text "refusal" == "That’s the lowest value."
+
+test "turning the mode dial unlocks the shutter speed"
+  clock data
+  tap "exposure-program-mode-more"
+  clock data
+  expect text "exposure-program-mode-value" == "S"
+  expect enabled "shutter-speed-more"
+  expect tree missing "shutter-speed-hint"
+  tap "exposure-program-mode-less"
+  clock data
+  expect text "exposure-program-mode-value" == "A"
+
+test "a camera server that isn't running says so, and Try Again finds it"
+  clock data
+  fail fetch "http://127.0.0.1:8080"
+  clock data
+  expect tree has "retry"
+  pass fetch "http://127.0.0.1:8080"
+  tap "retry"
+  clock data
+  expect text "aperture-value" == "f/5.6"
