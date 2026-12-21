@@ -15,8 +15,14 @@ test "the demo clearly separates simulated settings from a real session"
   expect text "battery" == "84%"
   expect text "card" == "1h left"
   expect text "status" == "Not Recording"
-  expect disabled "shutter-speed-more"
-  expect disabled "shutter-speed-less"
+  expect tree has "aperture-slider"
+  expect tree has "iso-slider"
+  expect tree has "exposure-compensation-slider"
+  expect tree missing "exposure-program-mode-slider"
+  expect tree missing "white-balance-slider"
+  expect tree missing "shutter-speed-slider"
+  expect tree missing "shutter-speed-more"
+  expect tree missing "shutter-speed-less"
   expect text "shutter-speed-hint" == "Choose S or M in Shoot Mode."
   expect enabled "aperture-more"
   expect state cam.exposure.1 .label == "f/5.6"
@@ -63,7 +69,8 @@ test "manual exposure unlocks shutter while auto iso enables compensation"
   clock data
   expect enabled "shutter-speed-more"
   expect tree missing "shutter-speed-hint"
-  expect disabled "exposure-compensation-more"
+  expect tree missing "exposure-compensation-more"
+  expect tree missing "exposure-compensation-less"
   expect text "exposure-compensation-hint" == "In M, use Auto ISO or adjust ISO directly."
   type "iso-value" "0xffffff"
   clock data
@@ -109,3 +116,101 @@ test "all picture and video menus commit and survive a refresh"
   clock data
   expect tree has "welcome"
   expect tree missing "demo-badge"
+
+test "slide to a lens stop, refine with buttons and pick a value directly"
+  clock data
+  tap "demo"
+  clock data
+  type "aperture-slider" "7"
+  clock data
+  expect state cam.exposure.1 .label == "f/8"
+  tap "aperture-less"
+  clock data
+  expect state cam.exposure.1 .label == "f/7.1"
+  type "aperture-value" "0x15e"
+  clock data
+  expect disabled "aperture-less"
+  type "aperture-slider" "16"
+  clock data
+  expect state cam.exposure.1 .label == "f/22"
+  expect disabled "aperture-more"
+  type "aperture-slider" "0"
+  clock data
+  expect state cam.exposure.1 .label == "f/3.5"
+  expect disabled "aperture-less"
+
+test "shutter and brightness follow shoot mode and the auto ISO stop"
+  clock data
+  tap "demo"
+  clock data
+  type "exposure-program-mode-value" "0x3"
+  clock data
+  expect tree missing "aperture-slider"
+  expect tree has "shutter-speed-slider"
+  type "shutter-speed-slider" "8"
+  clock data
+  expect state cam.exposure.2 .label == "1/160"
+  type "exposure-program-mode-value" "0x4"
+  clock data
+  expect tree has "aperture-slider"
+  expect tree missing "exposure-compensation-slider"
+  type "iso-slider" "0"
+  clock data
+  expect state cam.exposure.3 .label == "Auto"
+  expect disabled "iso-less"
+  type "exposure-compensation-slider" "4"
+  clock data
+  expect state cam.exposure.4 .label == "-0.7 EV"
+  type "exposure-compensation-slider" "6"
+  clock data
+  expect state cam.exposure.4 .label == "0.0 EV"
+  type "iso-slider" "10"
+  clock data
+  expect state cam.exposure.3 .label == "800"
+  expect tree missing "exposure-compensation-slider"
+
+test "the last slider stop survives a refresh and clears on exit"
+  clock data
+  tap "demo"
+  clock data
+  type "exposure-compensation-slider" "0"
+  clock data
+  expect disabled "exposure-compensation-less"
+  expect state cam.exposure.4 .label == "-2.0 EV"
+  type "exposure-compensation-slider" "11"
+  type "exposure-compensation-slider" "3"
+  type "exposure-compensation-slider" "12"
+  clock data
+  clock +2100
+  clock data
+  expect state cam.exposure.4 .label == "+2.0 EV"
+  expect disabled "exposure-compensation-more"
+  tap "disconnect"
+  clock data
+  tap "demo"
+  clock data
+  expect state cam.exposure.4 .label == "0.0 EV"
+  expect enabled "exposure-compensation-more"
+
+test "shortcuts go straight to Auto ISO and neutral exposure"
+  clock data
+  tap "demo"
+  clock data
+  type "exposure-program-mode-value" "0x4"
+  clock data
+  expect tree missing "exposure-compensation-shortcut"
+  tap "iso-shortcut"
+  clock data
+  expect state cam.exposure.3 .label == "Auto"
+  expect tree missing "iso-shortcut"
+  type "exposure-compensation-slider" "9"
+  clock data
+  expect state cam.exposure.4 .label == "+1.0 EV"
+  tap "exposure-compensation-shortcut"
+  clock data
+  expect state cam.exposure.4 .label == "0.0 EV"
+  expect tree missing "exposure-compensation-shortcut"
+  tap "iso-more"
+  clock data
+  expect tree has "iso-shortcut"
+  expect tree missing "exposure-compensation-slider"

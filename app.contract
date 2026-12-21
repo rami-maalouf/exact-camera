@@ -11,6 +11,7 @@ shape Setting
   label: string
   value: string
   choices: Choice[]
+  shortcut: string
   hint: string
   less: bool
   more: bool
@@ -107,6 +108,8 @@ component CameraDeck
                 column gap=6
                   row align-items="center" flex-wrap="wrap" gap=8
                     text cam.model font="-exact-headline" testId="model" flex="1 1 8rem" min-width=0
+                    if busy and not cam.demo
+                      text "Updating…" color="-exact-secondary-label" testId="updating"
                     if cam.demo
                       text "Demo" font="-exact-headline" testId="demo-badge"
                     else
@@ -141,21 +144,47 @@ component SettingRow
     less: action
     more: action
     pick: action
+  // freeze the offered stops until release, even if a poll changes their order.
+  state held: Choice[] = []
+  state draft = -1
+  derive choices = held.length > 0 ? held : setting.choices
+  derive position = draft >= 0 ? draft : choices.map(c => c.value).indexOf(setting.value)
+  derive selected = match choices.at(position) { case some(c) => c.value, case none => setting.value }
+  derive label = match choices.at(position) { case some(c) => c.label, case none => setting.label }
+
+  action preview(i: number)
+    if held.length == 0
+      held = setting.choices
+    draft = i
+  action release(i: number)
+    let value = match choices.at(i) { case some(c) => c.value, case none => "" }
+    held = []
+    draft = -1
+    if value != "" and value != setting.value
+      pick(value)
+
   view
-    row flex-wrap="wrap" align-items="center"
-      column flex="1 1 7rem" min-width=0 gap=3
-        text setting.title testId=`${setting.name}-title`
-        if setting.hint != ""
-          text setting.hint font="-exact-footnote" color="-exact-secondary-label" testId=`${setting.name}-hint`
-      if stepper
-        button press=less disabled=(not setting.less) aria-label=`Decrease ${setting.title}` testId=`${setting.name}-less`
-          image "symbol:minus"
-      if setting.choices.length > 1
-        select value=setting.value change=pick aria-label=setting.title min-width="min(7rem, 100%)" max-width="100%" testId=`${setting.name}-value`
-          for c in setting.choices key=c.value
-            option c.label value=c.value
-      else
-        text setting.label min-width="min(7rem, 100%)" max-width="100%" text-align="center" color="-exact-secondary-label" testId=`${setting.name}-value`
-      if stepper
-        button press=more disabled=(not setting.more) aria-label=`Increase ${setting.title}` testId=`${setting.name}-more`
-          image "symbol:add"
+    column gap=2
+      row flex-wrap="wrap" align-items="center" gap=6 min-height=(stepper ? 24 : 0)
+        text setting.title testId=`${setting.name}-title` flex="1 1 7rem" min-width=0
+        if setting.shortcut != "" and setting.value != setting.shortcut
+          button press=pick(setting.shortcut) aria-label=(setting.name == "iso" ? "Use Auto ISO" : "Reset brightness to 0 EV") testId=`${setting.name}-shortcut`
+            text (setting.name == "iso" ? "Use Auto" : "Reset EV")
+        if choices.length > 1
+          select value=selected change=pick aria-label=setting.title min-width="min(7rem, 100%)" max-width="100%" testId=`${setting.name}-value`
+            for c in choices key=c.value
+              option c.label value=c.value
+        else
+          text setting.label min-width="min(7rem, 100%)" max-width="100%" text-align="center" color="-exact-secondary-label" testId=`${setting.name}-value`
+      if stepper and choices.length > 1
+        row align-items="center" gap=10
+          button press=less disabled=(not setting.less) aria-label=`Decrease ${setting.title}` testId=`${setting.name}-less`
+            image "symbol:minus"
+          input type="range" min=0 max=(choices.length - 1) step=1 value=position input=preview change=release
+            aria-label=`${setting.title}, ${label}` aria-valuetext=label testId=`${setting.name}-slider` flex=1 min-width=0
+          button press=more disabled=(not setting.more) aria-label=`Increase ${setting.title}` testId=`${setting.name}-more`
+            image "symbol:add"
+      else if setting.hint != ""
+        row align-items="center" gap=6 min-height=24
+          image "symbol:lock" font="-exact-footnote" color="-exact-secondary-label" aria-hidden=true
+          text setting.hint font="-exact-footnote" color="-exact-secondary-label" testId=`${setting.name}-hint` flex=1 min-width=0

@@ -1,4 +1,4 @@
-import type { Answer, NativeModule, Result, Sources } from './app.contract.d.ts';
+import type { Answer, NativeModule, Overlay, Result, Sources } from './app.contract.d.ts';
 import { demoCamera, type Send } from './demo.ts';
 
 export const grants = '';
@@ -62,9 +62,35 @@ function setting(name: string, title: string, raw: unknown): Setting {
   }
   return {
     name, title, label, value: index >= 0 ? options[index].value : '', hint,
+    shortcut: editable ? shortcut(name, options) : '',
     choices: editable ? options : [], less: editable && index > 0, more: editable && index < options.length - 1,
   };
 }
+
+function shortcut(name: string, choices: Setting['choices']) {
+  // the controller identifies auto iso by its code, independent of display language.
+  const key = name === 'iso' ? '0xffffff' : name === 'exposure-compensation' ? '0x0' : '';
+  return key ? choices.find(c => normalize(name, c.value) === key)?.value ?? '' : '';
+}
+
+// hold an absolute selection in place until readback. relative taps depend on the camera's latest value.
+export const overlay: Overlay = (source, _args, answer, writes) => {
+  if (source !== 'loadCamera') return;
+  const camera = answer as Camera;
+  let exposure = camera.exposure;
+  for (const write of writes) {
+    if (write.source !== 'adjust' || write.answered || write.reply?.error) continue;
+    const [session, name, target] = write.args;
+    if (session !== camera.session || target === '+' || target === '-') continue;
+    exposure = exposure.map(row => {
+      if (row.name !== name) return row;
+      const index = row.choices.findIndex(c => c.value === target);
+      if (index < 0) return row;
+      return { ...row, ...row.choices[index], less: index > 0, more: index < row.choices.length - 1 };
+    });
+  }
+  if (exposure !== camera.exposure) return { ...camera, exposure } as typeof answer;
+};
 
 function cardTime(raw: string) {
   if (!/^\d+$/.test(raw)) return '';

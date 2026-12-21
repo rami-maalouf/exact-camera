@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
-import { answer, grants } from '../app';
-import type { Args, NativeModule, Result, Source } from '../app.contract.d.ts';
+import { answer, grants, overlay } from '../app';
+import type { Args, NativeModule, Result, Source, Write } from '../app.contract.d.ts';
 import { demoCamera, type Command, type Send } from '../demo';
 
 let calls: Command[] = [];
@@ -119,6 +119,66 @@ test('a change on the body between refresh and tap wins', async () => {
   expect((await ask('adjust', [token, 'aperture', '+'])).error).not.toBe('');
   expect(ops()).not.toContain('set');
   expect((await read()).exposure[2].more).toBe(true);
+});
+
+test('a released stop uses its original camera value even after reordering or removal', async () => {
+  const token = await open();
+  const target = (await read()).exposure[1].choices[7];
+  expect(target.label).toBe('f/8');
+  let removed = false;
+  intercept = async cmd => {
+    const result = await fake(cmd);
+    if (cmd.op !== 'get') return result;
+    const data = result.data as { available_values: { value: string }[] };
+    const offered = data.available_values.filter(c => !removed || c.value !== target.value);
+    return { ...result, data: { ...data, available_values: offered.reverse() } };
+  };
+  expect(await ask('adjust', [token, 'aperture', target.value])).toEqual({ error: '' });
+  expect(calls.at(-1)).toMatchObject({ op: 'set', value: target.value });
+  expect(await ask('adjust', [token, 'aperture', target.value])).toEqual({ error: '' });
+  await fake({ op: 'set', name: 'aperture', value: '0x15e' });
+  removed = true;
+  expect((await ask('adjust', [token, 'aperture', target.value])).error).toContain('no longer available');
+  expect(ops().filter(op => op === 'set')).toHaveLength(1);
+});
+
+test('pending stops are shown until readback, without hiding a rejection or leaking to another session', async () => {
+  const token = await open();
+  const cam = await read();
+  const offered = cam.exposure[1].choices;
+  const drag = (index: number): Extract<Write, { source: 'adjust' }> => ({
+    id: index, mutation: 'changed', source: 'adjust', args: [token, 'aperture', offered[index].value],
+    answered: false, keep() { throw new Error('a preview must end on readback'); },
+  });
+  const shown = (...writes: Write[]) => (overlay('loadCamera', [], cam, writes) ?? cam).exposure[1];
+  expect(shown(drag(7), drag(16))).toMatchObject({ label: 'f/22', less: true, more: false });
+  expect(shown({ ...drag(0), reply: { error: '' } })).toMatchObject({ label: 'f/3.5', less: false, more: true });
+  expect(shown({ ...drag(0), reply: { error: 'Refused' } })).toEqual(cam.exposure[1]);
+  expect(shown({ ...drag(0), answered: true })).toEqual(cam.exposure[1]);
+  expect(overlay('loadCamera', [], { ...cam, session: 'other' }, [drag(7)])).toBeUndefined();
+  expect(cam.exposure[1].label).toBe('f/5.6');
+  expect(ops()).not.toContain('set');
+});
+
+test('shortcuts require offered codes and preserve the camera’s exact encoding', async () => {
+  await open();
+  let hasAuto = true;
+  intercept = async cmd => {
+    const result = await fake(cmd);
+    if (cmd.op !== 'snapshot') return result;
+    type Property = { available_values: { hex_value: string; formatted: string }[] };
+    const { properties } = result.data as { properties: Record<string, Property> };
+    const options = properties.iso.available_values;
+    if (hasAuto) options[0] = { hex_value: '0x00FFFFFF', formatted: 'ISO AUTO' };
+    else options.shift();
+    properties['exposure-compensation'].available_values[6].hex_value = '0x0000';
+    return result;
+  };
+  const cam = await read();
+  expect(cam.exposure[3].shortcut).toBe('0x00FFFFFF');
+  expect(cam.exposure[4].shortcut).toBe('0x0000');
+  hasAuto = false;
+  expect((await read()).exposure[3].shortcut).toBe('');
 });
 
 test('a missing confirmation is visible and never resends the write', async () => {

@@ -23,7 +23,11 @@ Run these commands in this repository on an Apple silicon Mac with Bun, Xcode an
 bun exact.mjs mac --run
 ```
 
-Choose **Open Demo**. Click any editable value for the full menu. The exposure buttons move one offered value at a time. Try **M** in Shoot mode, then set ISO to **Auto**. The brightness control unlocks. The simulation uses Sony's movie [exposure compensation limits](https://helpguide.sony.net/ilc/2430/v1/en/contents/0406B_exposure_compensation.html) and [focus modes](https://helpguide.sony.net/ilc/2430/v1/en/contents/0405C_focus_mode.html). Its lens, battery, card and option lists are examples. Exit Demo resets them.
+Choose **Open Demo**. Drag aperture, shutter speed, ISO or brightness to preview each available stop. Release to apply the selected value. The minus and plus buttons move one stop at a time. Click the value to pick a setting directly from the menu.
+
+Try **M** in Shoot mode, then click **Use Auto** beside ISO to unlock brightness. Drag brightness away from zero and click **Reset EV** to return to neutral. A lock explains settings the camera controls in the current mode.
+
+The simulation uses Sony's movie [exposure compensation limits](https://helpguide.sony.net/ilc/2430/v1/en/contents/0406B_exposure_compensation.html) and [focus modes](https://helpguide.sony.net/ilc/2430/v1/en/contents/0405C_focus_mode.html). Its lens, battery, card and option lists are examples. Exit Demo resets them.
 
 ## Make a private Mac build
 
@@ -58,6 +62,6 @@ bun tools/swift-tests/run.ts --with-test-helper
 
 1. Note the firmware, lens, starting movie settings and available card space. Check the baseline in Sony's app, close it and unplug the phone. Open the USB build on the MacBook with the mini off.
 2. Check every displayed value against the camera LCD. Use [Shoot Mode](https://helpguide.sony.net/ilc/2430/v1/en/contents/221h_shootingmode.html) to try A, S and M. Check locked controls and compare manual ISO with Auto ISO.
-3. Change aperture one step, then three quick steps, and restore it. Cross zero EV in both directions. Check that the camera and app agree after each sequence. Change a value on the body and verify the panel follows. Measure tap-to-confirm time on the real body.
+3. Change aperture one step, then three quick steps, and restore it. Drag through several stops, pause through a refresh, then release. Verify the camera changes only on release and stays put if you drag back to the starting value. Cross zero EV in both directions and try **Reset EV**. Check that the camera and app agree after each sequence. Change a value on the body and verify the panel follows. Measure tap-to-confirm time on the real body.
 4. Verify white balance, focus, movie frame rate and stabilization against the options this lens and recording format allow. Check the image on the camera or an external monitor. Restore the original settings.
 5. Unplug, reconnect, sleep and wake, then quit and confirm another app can take control. Check that no old tap is applied after reconnecting. Run a short local recording in the intended streaming configuration before a live session.
