@@ -1,67 +1,111 @@
-// Run by `test` or `verify`. The fake camera server (tools/fake-camera.ts) starts on the app's port
-// for the run, in the state the camera starts in: aperture (A) mode, f/5.6, 1/125, ISO 100, 0.0 EV.
+test "opening the app never pretends a camera is connected"
+  clock data
+  expect tree has "welcome"
+  expect tree has "setup"
+  expect tree missing "model"
+  expect tree missing "connect"
+  expect tree has "demo"
 
-test "the camera's settings are read, and a tap sends the next value the camera offers"
+test "the demo clearly separates simulated settings from a real session"
+  clock data
+  tap "demo"
   clock data
   expect text "model" == "ZV-E10M2"
+  expect text "demo-badge" == "Demo"
   expect text "battery" == "84%"
-  expect text "aperture-value" == "f/5.6"
-  expect text "iso-value" == "100"
-  tap "aperture-more"
-  clock data
-  expect text "aperture-value" == "f/6.3"
-  tap "aperture-less"
-  tap "aperture-less"
-  clock data
-  expect text "aperture-value" == "f/5"
-  tap "aperture-more"
-  clock data
-  expect text "aperture-value" == "f/5.6"
-
-test "shutter speed is locked in aperture mode, and the row says how to unlock it"
-  clock data
+  expect text "card" == "1h left"
+  expect text "status" == "Not Recording"
   expect disabled "shutter-speed-more"
   expect disabled "shutter-speed-less"
-  expect text "shutter-speed-hint" == "Turn the mode dial to M or S to set the shutter speed."
+  expect text "shutter-speed-hint" == "Choose S or M in Shoot Mode."
   expect enabled "aperture-more"
+  expect state cam.exposure.1 .label == "f/5.6"
+  expect state cam.exposure.3 .label == "100"
 
-test "brightness moves in a third of a stop"
+test "rapid steps accumulate and remain after a poll"
   clock data
+  tap "demo"
+  clock data
+  tap "aperture-more"
+  tap "aperture-more"
+  tap "aperture-more"
+  clock data
+  expect state cam.exposure.1 .label == "f/8"
+  tap "aperture-less"
+  tap "aperture-less"
+  clock data
+  clock +2100
+  clock data
+  expect state cam.exposure.1 .label == "f/6.3"
+
+test "brightness steps both ways and disables the boundary"
+  clock data
+  tap "demo"
+  clock data
+  tap "exposure-compensation-less"
+  clock data
+  expect state cam.exposure.4 .label == "-0.3 EV"
+  tap "exposure-compensation-more"
   tap "exposure-compensation-more"
   clock data
-  expect text "exposure-compensation-value" == "+0.3 EV"
-  tap "exposure-compensation-more"
+  expect state cam.exposure.4 .label == "+0.3 EV"
+  type "exposure-compensation-value" "0x7d0"
   clock data
-  expect text "exposure-compensation-value" == "+0.7 EV"
-  tap "exposure-compensation-less"
-  tap "exposure-compensation-less"
-  clock data
-  expect text "exposure-compensation-value" == "0.0 EV"
+  expect state cam.exposure.4 .label == "+2.0 EV"
+  expect disabled "exposure-compensation-more"
+  expect enabled "exposure-compensation-less"
 
-test "the end of a list says so, in red under the settings"
+test "manual exposure unlocks shutter while auto iso enables compensation"
   clock data
-  tap "white-balance-less"
+  tap "demo"
   clock data
-  expect text "white-balance-value" == "Auto"
-  expect text "refusal" == "That’s the lowest value."
-
-test "turning the mode dial unlocks the shutter speed"
+  type "exposure-program-mode-value" "0x4"
   clock data
-  tap "exposure-program-mode-more"
-  clock data
-  expect text "exposure-program-mode-value" == "S"
   expect enabled "shutter-speed-more"
   expect tree missing "shutter-speed-hint"
-  tap "exposure-program-mode-less"
+  expect disabled "exposure-compensation-more"
+  expect text "exposure-compensation-hint" == "In M, use Auto ISO or adjust ISO directly."
+  type "iso-value" "0xffffff"
   clock data
-  expect text "exposure-program-mode-value" == "A"
+  expect enabled "exposure-compensation-more"
+  tap "shutter-speed-more"
+  clock data
+  expect state cam.exposure.2 .label == "1/80"
 
-test "a camera server that isn't running says so, and Try Again finds it"
+test "pick a value directly and return to a clean camera"
   clock data
-  fail fetch "http://127.0.0.1:8080"
+  tap "demo"
   clock data
-  expect tree has "retry"
-  pass fetch "http://127.0.0.1:8080"
-  tap "retry"
+  type "aperture-value" "0x15e"
   clock data
-  expect text "aperture-value" == "f/5.6"
+  expect state cam.exposure.1 .label == "f/3.5"
+  expect disabled "aperture-less"
+  tap "disconnect"
+  clock data
+  expect tree missing "model"
+  tap "demo"
+  clock data
+  expect state cam.exposure.1 .label == "f/5.6"
+
+test "all picture and video menus commit and survive a refresh"
+  clock data
+  tap "demo"
+  clock data
+  type "white-balance-value" "0x2"
+  clock data
+  type "focus-mode-value" "0x2"
+  clock data
+  type "movie-recording-frame-rate-value" "0x3"
+  clock data
+  type "movie-stabilization-value" "0x3"
+  clock data
+  tap "refresh"
+  clock data
+  expect state cam.video.0 .label == "Daylight"
+  expect state cam.video.1 .label == "MF"
+  expect state cam.video.2 .label == "60p"
+  expect state cam.video.3 .label == "Active"
+  tap "disconnect"
+  clock data
+  expect tree has "welcome"
+  expect tree missing "demo-badge"

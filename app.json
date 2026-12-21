@@ -1,5 +1,5 @@
 {
-  "$schema": "../../exact2/scripts/app.schema.json",
+  "$schema": "../exact2/scripts/app.schema.json",
   "name": "Camera Deck",
   "short_name": "Camera Deck",
   "id": "com.ramimaalouf.cameradeck",
@@ -11,15 +11,14 @@
   },
   "host": {
     "macos": {
-      "minimumOS": "14.0",
-      "window": { "width": 460, "height": 760, "minWidth": 380, "minHeight": 520 }
+      "minimumOS": "14.1",
+      "window": {
+        "width": 460,
+        "height": 670,
+        "minWidth": 380,
+        "minHeight": 520
+      }
     }
-  },
-  "commands": {
-    "server": ["bun", "tools/fake-camera.ts"]
-  },
-  "server": {
-    "database": false
   },
   "deploy": {
     "store": {

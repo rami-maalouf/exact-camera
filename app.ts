@@ -1,157 +1,189 @@
-import type { Answer, Args, Result, Sources } from './app.contract.d.ts';
+import type { Answer, NativeModule, Result, Sources } from './app.contract.d.ts';
+import { demoCamera, type Send } from './demo.ts';
 
-// The Alpha Camera REST API server (CameraWebApp, built from Sony's Camera Remote SDK) runs on the Mac
-// the camera is connected to, on this address. `tools/fake-camera.ts` stands in for it in tests.
-export const API = 'http://127.0.0.1:8080';
-export const grants = `net.fetch ${API}`;
-
-const OFFLINE = 'The camera server isn’t answering. Start CameraWebApp on this Mac, then try again.';
-
-// The settings in the order a person sets them before a take: exposure first, then picture, then video.
-// Each name is the camera server's property name (see its Properties page).
-const CATALOG = [
-  { name: 'exposure-program-mode', title: 'Mode' },
-  { name: 'aperture', title: 'Aperture' },
-  { name: 'shutter-speed', title: 'Shutter speed' },
-  { name: 'iso', title: 'ISO' },
-  { name: 'exposure-compensation', title: 'Brightness (EV)' },
-  { name: 'white-balance', title: 'White balance' },
-  { name: 'focus-mode', title: 'Focus' },
-  { name: 'movie-recording-frame-rate', title: 'Frame rate' },
-  { name: 'movie-stabilization', title: 'Stabilization' },
+export const grants = '';
+type Camera = Result<'loadCamera'>;
+type Setting = Camera['exposure'][number];
+type Json = Record<string, unknown>;
+type Session = { id: string; token: string; model: string; demo?: Send };
+const exposure = [
+  ['exposure-program-mode', 'Shoot mode'], ['aperture', 'Aperture'], ['shutter-speed', 'Shutter speed'],
+  ['iso', 'ISO'], ['exposure-compensation', 'Brightness'],
 ];
-const READS = ['battery-remain', 'recording-state', 'media-slot1-remaining-time'];
+const video = [
+  ['white-balance', 'White balance'], ['focus-mode', 'Focus'],
+  ['movie-recording-frame-rate', 'Frame rate'], ['movie-stabilization', 'Stabilization'],
+];
+const settings = [...exposure, ...video];
+const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+const object = (v: unknown): Json => v && typeof v === 'object' && !Array.isArray(v) ? v as Json : {};
+const message = (e: unknown) => e instanceof Error ? e.message : 'Check the USB cable and reconnect the camera.';
+const missing = 'USB control needs a build with the Sony camera helper. You can still try the demo.';
 
-// Why a setting is locked in the current mode. The camera's dial decides most of these.
-function hintFor(name: string): string {
-  if (name === 'shutter-speed') return 'Turn the mode dial to M or S to set the shutter speed.';
-  if (name === 'aperture') return 'Turn the mode dial to A or M to set the aperture.';
-  return 'The camera sets this in its current mode.';
+function installed(native?: NativeModule | null) {
+  if (!native?.available) return false;
+  const env = native.call({ op: 'environment' });
+  return env.installed === true && env.agent === false;
 }
 
-type Json = Record<string, any>;
-type Call = { ok: true; body: Json } | { ok: false; error: string };
+// keep raw hex for writes. sony can report negative ev as a sign-extended 64-bit number.
+function normalize(name: string, value: string) {
+  const hex = value.toLowerCase();
+  if (!/^0x[0-9a-f]{1,16}$/.test(hex)) return '';
+  const digits = name === 'exposure-compensation' ? hex.slice(2).slice(-4) : hex.slice(2);
+  return '0x' + digits.replace(/^0+(?=.)/, '');
+}
 
-async function call(method: 'GET' | 'PUT' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<Call> {
-  let res: Response;
-  try {
-    res = await fetch(`${API}${path}`, {
-      method,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      exactTimeout: 8000,
-    } as RequestInit);
-  } catch (e) {
-    if ((e as { code?: string }).code === 'bake') throw e; // no server at build time
-    return { ok: false, error: OFFLINE };
+function setting(name: string, title: string, raw: unknown): Setting {
+  const p = object(raw);
+  const current = normalize(name, text(p.current_hex_value ?? p.value));
+  const label = text(p.current_formatted ?? p.formatted) || 'Unavailable';
+  const options: Setting['choices'] = [];
+  const seen = new Set<string>();
+  for (const item of Array.isArray(p.available_values) ? p.available_values : []) {
+    const o = object(item);
+    const value = text(o.hex_value ?? o.value);
+    const key = normalize(name, value);
+    const display = text(o.formatted);
+    if (!key || !display || seen.has(key)) continue;
+    seen.add(key);
+    options.push({ value, label: display });
   }
-  const json = (await res.json().catch(() => ({}))) as Json;
-  if (res.ok && json.success !== false) return { ok: true, body: json };
-  return { ok: false, error: typeof json.message === 'string' && json.message !== '' ? json.message : `The camera server answered ${res.status}.` };
-}
-
-// Values arrive as text, booleans as true or "true", with stray spaces: normalise them all here.
-const text = (v: unknown): string => String(v ?? '').trim();
-type Option = { value: string; formatted: string };
-type Prop = { value: string; formatted: string; writable: boolean; options: Option[] };
-function prop(data: Json): Prop {
-  const options: Option[] = Array.isArray(data.available_values)
-    ? data.available_values.map((o: Json) => ({ value: text(o.value), formatted: text(o.formatted) }))
-    : [];
-  return { value: text(data.value), formatted: text(data.formatted), writable: text(data.writable) === 'true', options };
-}
-
-// The camera id the app is using. Set when the camera is found, used by every later write.
-let activeId = '';
-const pathOf = (id: string) => `/api/cameras/${encodeURIComponent(id)}`;
-
-// The camera ignores writes unless the body holds the remote key. Its own default is "camera-position",
-// and a body can switch back to it, so the app claims it on every refresh rather than once.
-async function claimRemoteKey(id: string): Promise<Call> {
-  const key = await call('GET', `${pathOf(id)}/priority-key`);
-  const current = key.ok ? text(key.body.data?.setting ?? key.body.data?.value ?? key.body.setting) : '';
-  if (current === 'pc-remote') return { ok: true, body: {} };
-  return call('PUT', `${pathOf(id)}/priority-key`, { setting: 'pc-remote' });
-}
-
-function away(state: string, message: string): Result<'loadCamera'> {
-  activeId = '';
-  return { state, message, model: '', battery: '', card: '', status: '', settings: [] };
-}
-
-async function loadCamera(): Promise<Result<'loadCamera'>> {
-  const found = await call('GET', '/api/cameras');
-  if (!found.ok) return away(found.error === OFFLINE ? 'offline' : 'error', found.error);
-  const list: Json[] = Array.isArray(found.body.cameras) ? found.body.cameras : [];
-  const cam = list[0];
-  if (!cam) {
-    return away('nocamera', 'Turn the camera on and connect it to this Mac with USB. Then press Refresh.');
+  const index = options.findIndex(o => normalize(name, o.value) === current);
+  const available = p.writable === true || p.writable === 'true';
+  const editable = available && index >= 0 && options.length > 1;
+  let hint = '';
+  if (!editable && current) {
+    if (available) hint = 'No other values available.';
+    else if (name === 'shutter-speed') hint = 'Choose S or M in Shoot Mode.';
+    else if (name === 'aperture') hint = 'Choose A or M in Shoot Mode.';
+    else if (name === 'exposure-compensation') hint = 'In M, use Auto ISO or adjust ISO directly.';
+    else hint = 'Set by the camera in this mode.';
   }
-  activeId = text(cam.id);
-  const id = activeId;
-  if (cam.connected !== true) {
-    const connected = await call('POST', `${pathOf(id)}/connection`, { mode: 'remote' });
-    if (!connected.ok) return away('error', connected.error);
-  }
-  const key = await claimRemoteKey(id);
-  if (!key.ok) return away('error', key.error);
-
-  const names = [...CATALOG.map((c) => c.name), ...READS];
-  const reads = await Promise.all(names.map((n) => call('GET', `${pathOf(id)}/properties/${encodeURIComponent(n)}`)));
-  const byName = new Map(names.map((n, i) => [n, reads[i]] as const));
-  const readText = (name: string) => {
-    const r = byName.get(name);
-    if (!r || !r.ok) return '';
-    const p = prop(r.body.data ?? {});
-    return p.formatted || p.value;
-  };
-
-  const settings = CATALOG.map((c) => {
-    const r = byName.get(c.name);
-    if (!r || !r.ok) return { name: c.name, title: c.title, label: '—', writable: false, hint: r && !r.ok ? r.error : 'Not available right now.' };
-    const p = prop(r.body.data ?? {});
-    return {
-      name: c.name,
-      title: c.title,
-      label: p.formatted || p.value || '—',
-      writable: p.writable,
-      hint: p.writable ? '' : hintFor(c.name),
-    };
-  });
-
   return {
-    state: 'ready',
-    message: '',
-    model: text(cam.model),
-    battery: readText('battery-remain'),
-    card: readText('media-slot1-remaining-time'),
-    status: readText('recording-state'),
-    settings,
+    name, title, label, value: index >= 0 ? options[index].value : '', hint,
+    choices: editable ? options : [], less: editable && index > 0, more: editable && index < options.length - 1,
   };
 }
 
-// The next or previous value the camera offers for one setting. The list is read at the tap, so a
-// mode change made on the dial a moment ago is respected.
-async function stepSetting([name, dir]: Args<'stepSetting'>): Promise<Result<'stepSetting'>> {
-  if (!activeId) return { ok: false, error: 'The camera isn’t connected. Press Refresh.' };
-  const path = `${pathOf(activeId)}/properties/${encodeURIComponent(name)}`;
-  const read = await call('GET', path);
-  if (!read.ok) return { ok: false, error: read.error };
-  const p = prop(read.body.data ?? {});
-  if (!p.writable) return { ok: false, error: 'The camera won’t change this in its current mode.' };
-  const at = p.options.findIndex((o) => o.value.toLowerCase() === p.value.toLowerCase());
-  if (at < 0) return { ok: false, error: 'The camera doesn’t offer that value right now.' };
-  const to = at + (dir > 0 ? 1 : -1);
-  if (to < 0 || to >= p.options.length) {
-    return { ok: false, error: dir > 0 ? 'That’s the highest value.' : 'That’s the lowest value.' };
-  }
-  const write = await call('PUT', path, { value: p.options[to].value });
-  return write.ok ? { ok: true, error: '' } : { ok: false, error: write.error };
+function cardTime(raw: string) {
+  if (!/^\d+$/.test(raw)) return '';
+  const seconds = Number(raw);
+  if (seconds >= 0xffffffff) return '';
+  if (seconds < 60) return seconds + 's left';
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  if (hours && !minutes) return hours + 'h left';
+  return (hours ? hours + 'h ' : '') + minutes + 'm left';
 }
+
+async function request(send: Send, op: string, id = '', name = '', value = '') {
+  const r = await send({ op, id, name, value });
+  if (r.success !== true) throw new Error(text(r.message) || 'No valid reply from the camera. Reconnect and try again.');
+  const reported = text(object(r.camera).id);
+  if (reported && id && reported !== id) throw new Error('The camera changed. Please reconnect.');
+  return r;
+}
+
+function idle(installed: boolean, message = ''): Camera {
+  return { installed, message, session: '', model: '', battery: '', card: '', status: '', demo: false, exposure: [], video: [] };
+}
+
+function transport(session: Session, native?: NativeModule | null): Send {
+  if (session.demo) return session.demo;
+  if (!native?.available) throw new Error(missing);
+  return command => native.later(command);
+}
+
+let active: Session | undefined;
+let sequence = 0;
 
 const sources: Sources = {
-  loadCamera: () => loadCamera(),
-  stepSetting: (args) => stepSetting(args),
+  connectCamera: async ([demo], _store, _storage, native) => {
+    if (active) return { error: 'Disconnect the current camera first.' };
+    if (!demo && !installed(native)) return { error: missing };
+    const session: Session = { token: String(++sequence), id: '', model: '', demo: demo ? demoCamera() : undefined };
+    const send = transport(session, native);
+    try {
+      const { cameras } = await request(send, 'list');
+      if (!Array.isArray(cameras)) throw new Error('Camera discovery failed. Try reconnecting.');
+      if (cameras.length === 0) throw new Error('No camera found. Check the data cable and choose Remote Shoot (PC Remote).');
+      if (cameras.length > 1) throw new Error('Connect just the camera you want to adjust.');
+      const device = object(cameras[0]);
+      session.id = text(device.id);
+      session.model = text(device.model);
+      if (!session.id || !session.model || device.connectionType !== 'USB') throw new Error('No supported USB camera found.');
+      await request(send, 'connect', session.id);
+      try {
+        const priority = await request(send, 'priority', session.id);
+        const key = object(priority.data).setting;
+        if (key === 'camera-position') await request(send, 'claim', session.id);
+        else if (key !== 'pc-remote') throw new Error('Couldn’t confirm PC Remote control. Reconnect the camera.');
+      } catch (e) {
+        await request(send, 'disconnect', session.id).catch(() => {});
+        throw e;
+      }
+      active = session;
+      return { error: '' };
+    } catch (e) { return { error: message(e) }; }
+  },
+  disconnectCamera: async ([token], _store, _storage, native) => {
+    if (!active || token !== active.token) return { error: 'This camera is already disconnected.' };
+    const session = active;
+    active = undefined;
+    try {
+      await request(transport(session, native), 'disconnect', session.id);
+      return { error: '' };
+    } catch { return { error: 'Release wasn’t confirmed. Unplug the USB cable before switching modes.' }; }
+  },
+  loadCamera: async (_args, _store, _storage, native) => {
+    const session = active;
+    if (!session) return idle(installed(native));
+    try {
+      const result = await request(transport(session, native), 'snapshot', session.id);
+      if (active !== session) return idle(installed(native));
+      const props = object(object(result.data).properties);
+      const camera = object(result.camera);
+      if (camera.connected !== true || text(camera.id) !== session.id ||
+          !settings.some(([name]) => normalize(name, text(object(props[name]).current_hex_value)))) {
+        throw new Error('Couldn’t read the camera settings. Check PC Remote and reconnect.');
+      }
+      const formatted = (key: string) => text(object(props[key]).current_formatted);
+      const battery = formatted('battery-remain');
+      const rows = ([name, title]: string[]) => setting(name, title, props[name]);
+      return {
+        session: session.token, model: session.model, installed: !session.demo, demo: !!session.demo, message: '',
+        battery: /^\d{1,3}%$/.test(battery) && Number(battery.slice(0,-1)) <= 100 ? battery : '',
+        card: cardTime(formatted('media-slot1-remaining-time')),
+        status: formatted('recording-state') || 'Connected', exposure: exposure.map(rows), video: video.map(rows),
+      };
+    } catch (e) {
+      if (active === session) {
+        active = undefined;
+        await request(transport(session, native), 'disconnect', session.id).catch(() => {});
+      }
+      return idle(installed(native), message(e));
+    }
+  },
+  adjust: async ([token, name, target], _store, _storage, native) => {
+    const session = active;
+    if (!session || token !== session.token) return { error: 'The camera changed. Reconnect before adjusting it.' };
+    const def = settings.find(([key]) => key === name);
+    if (!def) return { error: 'Unknown setting.' };
+    try {
+      const send = transport(session, native);
+      const latest = await request(send, 'get', session.id, name);
+      const p = setting(name, def[1], latest.data);
+      if (!p.choices.length) throw new Error(p.hint || 'This setting is unavailable.');
+      const index = p.choices.findIndex(o => o.value === p.value);
+      const next = target === '+' || target === '-'
+        ? p.choices[index + (target === '+' ? 1 : -1)] : p.choices.find(o => o.value === target);
+      if (!next || session !== active) throw new Error('That value is no longer available.');
+      // the helper waits for readback before acknowledging a write, including queued taps.
+      if (next.value !== p.value) await request(send, 'set', session.id, name, next.value);
+      return { error: '' };
+    } catch (e) { return { error: message(e) }; }
+  },
 };
-export const answer: Answer = (source, args, store, storage, native) =>
-  sources[source](args as never, store, storage, native);
+
+export const answer: Answer = (source, args, store, storage, native) => sources[source](args as never, store, storage, native);

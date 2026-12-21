@@ -1,77 +1,166 @@
-// The data module's logic, run by Bun against the fake camera (no native build, no Mac app needed):
-//   bun test tools/app-logic.test.ts
-// It starts tools/fake-camera.ts on the app's address, reads and steps the camera's settings through
-// app.ts's own `answer`, then stops the server and checks the offline answer.
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { answer } from '../app.ts';
+import { afterEach, expect, test } from 'bun:test';
+import { answer, grants } from '../app';
+import type { Args, NativeModule, Result, Source } from '../app.contract.d.ts';
+import { demoCamera, type Command, type Send } from '../demo';
 
-const none = undefined as never;
-const ask = (source: string, args: unknown[] = []) => answer(source as never, args as never, none, none, none) as Promise<any>;
+let calls: Command[] = [];
+let fake = demoCamera();
+let intercept: Send = command => fake(command);
+const native: NativeModule = {
+  available: true,
+  call: () => ({ installed: true, agent: false }),
+  watch: () => {},
+  later: async request => {
+    const command = request as Command;
+    calls.push(command);
+    return intercept(command);
+  },
+};
 
-let server: ReturnType<typeof Bun.spawn> | undefined;
-beforeAll(async () => {
-  server = Bun.spawn(['bun', 'tools/fake-camera.ts'], { cwd: import.meta.dir + '/..', stdout: 'ignore', stderr: 'ignore' });
-  for (let i = 0; i < 50; i++) {
-    try { await fetch('http://127.0.0.1:8080/api/server/status'); return; } catch { await Bun.sleep(100); }
+const ask = async <S extends Source>(source: S, args: Args<S>): Promise<Result<S>> =>
+  answer(source, args, undefined as never, undefined as never, native);
+const read = () => ask('loadCamera', []);
+const connect = () => ask('connectCamera', [false]);
+const ops = () => calls.map(c => c.op);
+
+async function open() {
+  expect(await connect()).toEqual({ error: '' });
+  const cam = await read();
+  expect(cam.session).not.toBe('');
+  return cam.session;
+}
+
+afterEach(async () => {
+  intercept = command => fake(command);
+  const { session } = await read();
+  if (session) await ask('disconnectCamera', [session]);
+  fake = demoCamera();
+  calls = [];
+});
+
+test('no network grants, implicit connections or hardware in demo', async () => {
+  expect(grants).toBe('');
+  expect((await read()).session).toBe('');
+  expect(await ask('connectCamera', [true])).toEqual({ error: '' });
+  const cam = await read();
+  expect(cam.demo).toBe(true);
+  await ask('adjust', [cam.session, 'aperture', '+']);
+  await ask('disconnectCamera', [cam.session]);
+  expect(ops()).toEqual([]);
+});
+
+test('one discovery per session and one bulk read per refresh', async () => {
+  await open();
+  const cam = await read();
+  expect(ops()).toEqual(['list', 'connect', 'priority', 'snapshot', 'snapshot']);
+  expect(cam.exposure.map(s => s.label)).toEqual(['A', 'f/5.6', '1/60', '100', '0.0 EV']);
+  expect(cam.video.map(s => s.label)).toEqual(['Auto', 'AF-C', '30p', 'Standard']);
+  expect(cam.card).toBe('1h left');
+});
+
+test('claim once when needed and release after a failed claim', async () => {
+  intercept = async cmd => {
+    if (cmd.op === 'priority') return { success: true, data: { setting: 'camera-position' } };
+    if (cmd.op === 'claim') return { success: false, message: 'Camera busy.' };
+    return fake(cmd);
+  };
+  expect((await connect()).error).toBe('Camera busy.');
+  expect(ops()).toEqual(['list', 'connect', 'priority', 'claim', 'disconnect']);
+  expect((await read()).session).toBe('');
+});
+
+test('no camera, malformed replies and ambiguous or network devices never connect', async () => {
+  const device = { id: 'one', model: 'ZV', connectionType: 'USB' };
+  for (const cameras of [[], null, [device, device], [{}], [{ ...device, connectionType: 'Network' }]]) {
+    intercept = async () => ({ success: true, cameras });
+    expect((await connect()).error).not.toBe('');
   }
-  throw new Error('the fake camera did not start');
-});
-afterAll(() => { server?.kill(); });
-
-describe('loadCamera', () => {
-  test('connects, claims the remote key and reads the settings in order', async () => {
-    const cam = await ask('loadCamera');
-    expect(cam.state).toBe('ready');
-    expect(cam.model).toBe('ZV-E10M2');
-    expect(cam.battery).toBe('84%');
-    expect(cam.settings.map((s: any) => s.name)).toEqual([
-      'exposure-program-mode', 'aperture', 'shutter-speed', 'iso', 'exposure-compensation',
-      'white-balance', 'focus-mode', 'movie-recording-frame-rate', 'movie-stabilization',
-    ]);
-    const byName = Object.fromEntries(cam.settings.map((s: any) => [s.name, s]));
-    expect(byName.aperture.label).toBe('f/5.6');
-    expect(byName.aperture.writable).toBe(true);
-    expect(byName['shutter-speed'].writable).toBe(false);
-    expect(byName['shutter-speed'].hint).toBe('Turn the mode dial to M or S to set the shutter speed.');
-    expect(byName['exposure-compensation'].label).toBe('0.0 EV');
-  });
+  expect(ops()).toEqual(Array(5).fill('list'));
 });
 
-describe('stepSetting', () => {
-  test('moves to the next and previous value the camera offers', async () => {
-    expect(await ask('stepSetting', ['aperture', 1])).toEqual({ ok: true, error: '' });
-    expect((await ask('loadCamera')).settings.find((s: any) => s.name === 'aperture').label).toBe('f/6.3');
-    await ask('stepSetting', ['aperture', -1]);
-    expect((await ask('loadCamera')).settings.find((s: any) => s.name === 'aperture').label).toBe('f/5.6');
-  });
-
-  test('refuses a change the mode does not allow, saying why', async () => {
-    const r = await ask('stepSetting', ['shutter-speed', 1]);
-    expect(r.ok).toBe(false);
-    expect(r.error).toBe('The camera won’t change this in its current mode.');
-  });
-
-  test('says when the list ends', async () => {
-    const r = await ask('stepSetting', ['white-balance', -1]);
-    expect(r).toEqual({ ok: false, error: 'That’s the lowest value.' });
-  });
-
-  test('a mode change on the dial unlocks the shutter for the next read', async () => {
-    await ask('stepSetting', ['exposure-program-mode', 1]); // A -> S
-    const cam = await ask('loadCamera');
-    const shutter = cam.settings.find((s: any) => s.name === 'shutter-speed');
-    expect(shutter.writable).toBe(true);
-    expect(await ask('stepSetting', ['exposure-program-mode', -1])).toEqual({ ok: true, error: '' });
-  });
+test('retrieving settings fails closed on a malformed, disconnected or wrong camera response', async () => {
+  for (const response of [{}, { success: true, data: {} }, { success: true, camera: { id: 'other' } }, { success: false, message: 'Cable unplugged' }]) {
+    await open();
+    intercept = async cmd => cmd.op === 'snapshot' ? response : fake(cmd);
+    const failed = await read();
+    expect(failed.message).not.toBe('');
+    expect(failed.session).toBe('');
+    expect(failed.exposure).toEqual([]);
+    expect(ops().at(-1)).toBe('disconnect');
+    intercept = cmd => fake(cmd);
+  }
 });
 
-describe('when the camera server is not running', () => {
-  test('answers offline, in words, without throwing', async () => {
-    server?.kill();
-    await Bun.sleep(300);
-    const cam = await ask('loadCamera');
-    expect(cam.state).toBe('offline');
-    expect(cam.message).toBe('The camera server isn’t answering. Start CameraWebApp on this Mac, then try again.');
-    expect(cam.settings).toEqual([]);
-  });
+test('uses exact offered hex even when current EV is sign-extended', async () => {
+  const token = await open();
+  intercept = async cmd => cmd.op === 'get' ? {
+    success: true, data: {
+      value: '0xFFFFFFFFFFFFFED4', writable: 'true', formatted: '-0.3 EV',
+      available_values: [{ value: '0xFED4', formatted: '-0.3 EV' }, { value: '0x0000', formatted: '0.0 EV' }],
+    },
+  } : { success: true };
+  expect(await ask('adjust', [token, 'exposure-compensation', '+'])).toEqual({ error: '' });
+  expect(calls.at(-1)).toMatchObject({ op: 'set', value: '0x0000' });
+});
+
+test('disabled and stale values, unknown names and absent current values cannot write', async () => {
+  const token = await open();
+  for (const [name, target] of [['shutter-speed', '+'], ['white-balance', '-'], ['iso', '0xdead'], ['unknown', '+']]) {
+    expect((await ask('adjust', [token, name, target])).error).not.toBe('');
+  }
+  intercept = async () => ({ success: true, data: { writable: true, value: '0x999', available_values: [null, { value: '0x1', formatted: '1' }] } });
+  expect((await ask('adjust', [token, 'iso', '+'])).error).not.toBe('');
+  expect(ops()).not.toContain('set');
+});
+
+test('a change on the body between refresh and tap wins', async () => {
+  const token = await open();
+  await fake({ op: 'set', name: 'exposure-program-mode', value: '0x3' });
+  expect((await ask('adjust', [token, 'aperture', '+'])).error).not.toBe('');
+  expect(ops()).not.toContain('set');
+  expect((await read()).exposure[2].more).toBe(true);
+});
+
+test('a missing confirmation is visible and never resends the write', async () => {
+  const token = await open();
+  intercept = async cmd => cmd.op === 'set' ? { success: false, message: 'Not confirmed.' } : fake(cmd);
+  expect((await ask('adjust', [token, 'aperture', '+'])).error).toBe('Not confirmed.');
+  expect(ops().filter(op => op === 'set')).toHaveLength(1);
+  expect((await read()).exposure[1].label).toBe('f/5.6');
+});
+
+test('disconnect and reconnect invalidate queued commands for the former session', async () => {
+  const first = await open();
+  await ask('disconnectCamera', [first]);
+  const second = await open();
+  expect(first).not.toBe(second);
+  expect((await ask('adjust', [first, 'aperture', '+'])).error).not.toBe('');
+  expect((await ask('disconnectCamera', [first])).error).not.toBe('');
+  expect((await read()).session).toBe(second);
+  expect(ops()).not.toContain('set');
+});
+
+test('losing the helper clears stale controls and allows a fresh connection', async () => {
+  const token = await open();
+  intercept = async () => { throw new Error('Helper stopped.'); };
+  const failure = await read();
+  expect(failure.message).toBe('Helper stopped.');
+  expect(failure.session).toBe('');
+  intercept = cmd => fake(cmd);
+  expect(await open()).not.toBe(token);
+});
+
+test('unknown priority never prompts a blind takeover', async () => {
+  intercept = async cmd => cmd.op === 'priority' ? { success: true, data: { setting: 'unknown' } } : fake(cmd);
+  expect((await connect()).error).toContain('PC Remote');
+  expect(ops()).toEqual(['list', 'connect', 'priority', 'disconnect']);
+});
+
+test('an installed helper and an explicit connection are both required', async () => {
+  for (const env of [{ installed: false, agent: false }, { installed: true, agent: true }]) {
+    const blocked = { ...native, call: () => env };
+    const result = await answer('connectCamera', [false], undefined as never, undefined as never, blocked);
+    expect(result.error).not.toBe('');
+  }
+  expect(calls).toHaveLength(0);
 });

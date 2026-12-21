@@ -1,100 +1,161 @@
-// Camera Deck: the view. app.ts reads the Sony camera through the Alpha Camera REST API server
-// that runs on this Mac (port 8080), and writes each change the moment it is tapped. Colours,
-// fonts and sizes are left unsaid, so the platform supplies them.
-use EmptyState from "exact:content"
-
 routes nav
   home "/"
 
-// One camera setting: its title, its value as the camera shows it, and whether this mode lets
-// the person change it. `hint` says why it can't be changed, or why a read failed.
+shape Choice
+  value: string
+  label: string
+
 shape Setting
   name: string
   title: string
   label: string
-  writable: bool
+  value: string
+  choices: Choice[]
   hint: string
+  less: bool
+  more: bool
 
-// The camera as the app found it. `state` is "ready", or why there is nothing to show yet:
-// "offline" (the camera server isn't running), "nocamera" or "error".
 shape Camera
-  state: string
-  message: string
+  session: string
   model: string
   battery: string
   card: string
   status: string
-  settings: Setting[]
+  demo: bool
+  installed: bool
+  message: string
+  exposure: Setting[]
+  video: Setting[]
 
 shape Reply
-  ok: bool
   error: string
 
 component CameraDeck
+  // exact may paint a cached snapshot before the first native reply. sessions end at quit.
+  state requested = false
   resource cam = loadCamera() as shape Camera else empty()
-  // One step at a time: a second tap waits for the first to land, so quick taps all count.
   mutation changed as shape Reply queue refreshes cam
-  derive refusal = match changed { case some(r) => r.error, case none => "" }
-  derive headline = cam.state == "offline" ? "Camera Server Isn’t Running" : cam.state == "nocamera" ? "No Camera Found" : "Can’t Read the Camera"
+  derive busy = pending(changed)
+  derive problem = match changed { case some(r) => r.error, case none => "" }
+  derive error = busy ? "" : failed(changed) ? "Couldn’t complete the change. Check the camera and try again." : problem
+  derive online = requested and cam.session != ""
 
   task poll mount
-    every(2000, pull)
+    every(2000, refreshSettings)
 
-  action pull
-    refresh cam
-  action nudge(name: string, dir: number)
-    send changed = stepSetting(name, dir)
+  action refreshSettings
+    if online and not busy and not pending(cam)
+      refresh cam
+  action connect(demo: bool)
+    if not busy and not online
+      requested = true
+      send changed = connectCamera(demo)
+  action disconnect
+    if online and not busy
+      send changed = disconnectCamera(cam.session)
+  action change(name: string, target: string)
+    if online
+      send changed = adjust(cam.session, name, target)
 
   view
-    main testId="root" width="100%" height="100%"
-      column position="absolute" inset=0 display="flex" flex-direction="column"
-        header display="flex" align-items="center" padding="8px 16px"
-          text "Camera Deck" role="heading" aria-level=1 flex=1
-          button press=pull aria-label="Refresh" testId="refresh"
-            image "symbol:refresh"
-        if cam.state != "ready"
-          column flex=1 min-height=0 justify-content="center" align-items="center" padding=16 gap=16
-            EmptyState(symbol="symbol:camera", title=headline, message=cam.message)
-              button press=pull buttonStyle="filled" testId="retry"
-                text "Try Again"
-        else
-          list id="camera" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-            section
-              row
-                text "Camera"
-                text cam.model color="-exact-secondary-label" testId="model"
-              row
-                text "Battery"
-                text cam.battery color="-exact-secondary-label" testId="battery"
-              row
-                text "Card"
-                text cam.card color="-exact-secondary-label" testId="card"
-              row
-                text "Status"
-                text cam.status color="-exact-secondary-label" testId="status"
-            section
-              header
-                text "Exposure and picture"
-              for s in cam.settings key=s.name
-                SettingRow(setting=s, less=nudge(s.name, -1), more=nudge(s.name, 1))
-              footer
-                text refusal color="-exact-system-red" testId="refusal"
+    main navigationKey=`${top(nav).id}` width="100%" height="100%"
+      for e in stack(nav) key=e.id
+        column navigationKey=`${e.id}` position="absolute" inset=0
+          header display="flex" flex-wrap="wrap" align-items="center" padding="8px 16px" gap=8
+            text "Camera Deck" role="heading" aria-level=1 flex="1 1 11rem" min-width=0
+            if online
+              button press=refreshSettings aria-label="Refresh settings" disabled=busy testId="refresh"
+                image "symbol:refresh"
+              button press=disconnect disabled=busy testId="disconnect"
+                text (cam.demo ? "Exit Demo" : "Disconnect")
+          if not online
+            scroll flex=1 min-height=0
+              column min-height="100%" box-sizing="border-box" justify-content="center" align-items="center" padding=24
+                column width="100%" max-width="28rem" gap=24
+                  column align-items="center" gap=10 text-align="center"
+                    image "symbol:camera" font="-exact-large-title" aria-hidden=true
+                    text (cam.installed ? "Connect your camera" : "Try the camera controls") font="-exact-title1" font-weight=600 testId="welcome"
+                    if cam.installed
+                      text "Connect your Sony to this Mac with a USB-C data cable." color="-exact-secondary-label"
+                    else
+                      text "Adjust a simulated Sony ZV-E10 II. This demo won’t connect to or change your camera." color="-exact-secondary-label" testId="setup"
+                  if cam.installed
+                    column gap=12
+                      row gap=12 align-items="center"
+                        image "symbol:sf/video" aria-hidden=true
+                        text "Switch to Movie and disconnect your phone." flex=1
+                      row gap=12 align-items="center"
+                        image "symbol:sf/cable.connector" aria-hidden=true
+                        text "Turn on the camera and choose Remote Shoot (PC Remote)." flex=1
+                  if error != "" or (requested and cam.message != "") or failed(cam)
+                    text (error != "" ? error : cam.message != "" ? cam.message : "Check the connection and try again.") color="-exact-system-red" testId="connection-error"
+                  row justify-content="center" flex-wrap="wrap" gap=12
+                    if cam.installed
+                      button press=connect(false) buttonStyle="bordered-prominent" disabled=busy testId="connect"
+                        text (busy ? "Connecting…" : "Connect Camera")
+                      button press=connect(true) disabled=busy testId="demo"
+                        text "Try Demo"
+                    else
+                      button press=connect(true) buttonStyle="bordered-prominent" disabled=busy testId="demo"
+                        text "Open Demo"
+                  column gap=6 padding=16 background-color="-exact-secondary-background" border-radius=12
+                    text "Going live?" font="-exact-headline"
+                    text "Set exposure before switching to USB Streaming. For adjustments during a stream, use HDMI capture for video and USB for control." color="-exact-secondary-label"
+          else
+            list id="camera" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                column gap=6
+                  row align-items="center" flex-wrap="wrap" gap=8
+                    text cam.model font="-exact-headline" testId="model" flex="1 1 8rem" min-width=0
+                    if cam.demo
+                      text "Demo" font="-exact-headline" testId="demo-badge"
+                    else
+                      text "USB" color="-exact-secondary-label" testId="usb"
+                  row align-items="center" flex-wrap="wrap" gap=10
+                    text cam.status flex="1 1 8rem" min-width=0 testId="status"
+                    if cam.battery != ""
+                      row gap=4 align-items="center" flex-wrap="wrap"
+                        text "Battery" color="-exact-secondary-label"
+                        text cam.battery font-variant-numeric="tabular-nums" testId="battery"
+                    if cam.card != ""
+                      text cam.card color="-exact-secondary-label" testId="card"
+                  if error != "" or failed(cam)
+                    text (failed(cam) ? "Couldn’t refresh. Reconnect the camera." : error) color="-exact-system-red" testId="refusal"
+              section
+                header
+                  text "Exposure"
+                for s in cam.exposure key=s.name
+                  SettingRow(setting=s, stepper=s.name != "exposure-program-mode", less=change(s.name, "-"), more=change(s.name, "+"), pick=change(s.name))
+              section
+                header
+                  text "Picture and video"
+                for s in cam.video key=s.name
+                  SettingRow(setting=s, stepper=false, less=change(s.name, "-"), more=change(s.name, "+"), pick=change(s.name))
+                footer
+                  text (cam.demo ? "Demo changes stay on this Mac. Exit to reset them." : "Disconnect before switching to USB Streaming.") testId="demo-note"
 
-// One setting: its title and the reason it can't change (if so), with − and + on the right.
-// The value is the camera's own text; a tap sends the next or previous value the camera offers.
 component SettingRow
   props
     setting: Setting
+    stepper: bool
     less: action
     more: action
+    pick: action
   view
-    row
-      column flex=1 min-width=0 gap=2
+    row flex-wrap="wrap" align-items="center"
+      column flex="1 1 7rem" min-width=0 gap=3
         text setting.title testId=`${setting.name}-title`
         if setting.hint != ""
           text setting.hint font="-exact-footnote" color="-exact-secondary-label" testId=`${setting.name}-hint`
-      button press=less disabled=(not setting.writable) aria-label=`Lower ${setting.title}` testId=`${setting.name}-less`
-        image "symbol:minus"
-      text setting.label min-width="6.5rem" testId=`${setting.name}-value`
-      button press=more disabled=(not setting.writable) aria-label=`Raise ${setting.title}` testId=`${setting.name}-more`
-        image "symbol:add"
+      if stepper
+        button press=less disabled=(not setting.less) aria-label=`Decrease ${setting.title}` testId=`${setting.name}-less`
+          image "symbol:minus"
+      if setting.choices.length > 1
+        select value=setting.value change=pick aria-label=setting.title min-width="5.5rem" max-width="100%" testId=`${setting.name}-value`
+          for c in setting.choices key=c.value
+            option c.label value=c.value
+      else
+        text setting.label min-width="5.5rem" max-width="100%" text-align="center" color="-exact-secondary-label" testId=`${setting.name}-value`
+      if stepper
+        button press=more disabled=(not setting.more) aria-label=`Increase ${setting.title}` testId=`${setting.name}-more`
+          image "symbol:add"
