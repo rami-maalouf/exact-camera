@@ -32,6 +32,7 @@ try {
   await send(connect);
   assert.equal((await send({ op: 'priority', id })).data.setting, 'camera-position');
   assert.equal((await send({ op: 'claim', id })).data.setting, 'pc-remote');
+  assert.equal((await send({ op: 'priority', id })).data.setting, 'pc-remote');
   const snapshot = await send({ op: 'snapshot', id });
   assert.equal(snapshot.data.properties.aperture.current_formatted, 'f/5.6');
   assert.equal(snapshot.data.properties.iso.formatted.length, 70000);
@@ -59,6 +60,8 @@ try {
   await send({ op: 'disconnect', id });
   await send(get, false);
   await send(connect);
+  assert.equal((await send({ op: 'priority', id })).data.setting, 'camera-position');
+  await send({ op: 'claim', id });
   await child.stdin.end();
   assert.equal((await lines.next()).done, true);
   assert.equal(await child.exited, 0);
@@ -67,12 +70,29 @@ try {
   assert.match(log, /sdk closed/);
   assert.deepEqual(log.match(/^connect .*$/gm), ['connect remote usb', 'connect remote usb']);
   assert.deepEqual(log.match(/^disconnect .*$/gm), ['disconnect usb', 'disconnect usb']);
+  assert.deepEqual(log.match(/^priority .*$/gm), [
+    'priority pc-remote', 'priority camera-position', 'priority pc-remote', 'priority camera-position',
+  ]);
   assert.deepEqual(log.match(/^set .*$/gm), [
     'set aperture 0xf', 'set aperture 0x276', 'set exposure-compensation 0xfed4', 'set aperture 0xdead',
   ]);
 } finally {
   clearTimeout(timeout);
   if (child.exitCode === null) child.kill();
+}
+
+for (const priority of ['pc-remote', 'unknown', 'camera-position']) {
+  const commands = ['list', 'connect', 'claim', 'disconnect'].map(op => JSON.stringify({ op, id: 'usb' }));
+  const probe = Bun.spawnSync([binary], {
+    env: { ...process.env, TEST_PRIORITY: priority, TEST_PRIORITY_STUCK: '1' },
+    stdin: Buffer.from(commands.join('\n') + '\n'),
+  });
+  assert.equal(probe.exitCode, 0);
+  const replies = probe.stdout.toString().trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(replies[2].success, priority === 'pc-remote');
+  const writes = probe.stderr.toString().match(/^priority .*$/gm) ?? [];
+  assert.deepEqual(writes, priority === 'camera-position' ? ['priority pc-remote'] : []);
+  assert.match(probe.stderr.toString(), /disconnect usb/);
 }
 
 const unavailable = Bun.spawnSync([binary], {

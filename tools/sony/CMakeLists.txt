@@ -33,6 +33,26 @@ string(REPLACE "${enumerate}" "${enumerate}
 if(usb_source STREQUAL source)
     message(FATAL_ERROR "Cannot enforce USB-only discovery in this controller.")
 endif()
+
+# the app asks for remote priority explicitly after checking its original value.
+string(FIND "${usb_source}" "// Set priority key to PC Remote to enable remote control" claim_start)
+string(FIND "${usb_source}" "// IMPORTANT: Clean up any existing worker threads for this camera first" claim_end)
+if(claim_start LESS 0 OR claim_end LESS_EQUAL claim_start)
+    message(FATAL_ERROR "Cannot isolate the controller's automatic priority change.")
+endif()
+string(SUBSTRING "${usb_source}" 0 ${claim_start} before_claim)
+string(SUBSTRING "${usb_source}" ${claim_end} -1 after_claim)
+set(usb_source "${before_claim}${after_claim}")
+
+# the generic setter preserves the camera-reported aperture type. use configured
+# iso, not the instantaneous sensitivity calculated by auto iso.
+string(REPLACE "\"set_aperture\", true" "\"set_aperture\", false" usb_source "${usb_source}")
+string(REPLACE "case SDK::CrDevicePropertyCode::CrDeviceProperty_IsoCurrentSensitivity:" ""
+    usb_source "${usb_source}")
+if(usb_source MATCHES "targetCamera->set_priority_key_to_pc_remote" OR
+   NOT usb_source MATCHES "\"set_aperture\", false")
+    message(FATAL_ERROR "Unexpected camera controller revision.")
+endif()
 file(CONFIGURE OUTPUT "UsbController.cpp" CONTENT "${usb_source}" @ONLY)
 
 if(PROTOCOL_TEST)

@@ -22,6 +22,9 @@ struct ApiResponse {
 
 class CameraWebController {
     std::string pending;
+    std::string priority = std::getenv("TEST_PRIORITY") ? std::getenv("TEST_PRIORITY") : "camera-position";
+    std::string requested;
+    int priorityReads = 0;
     int reads = 0;
 
 public:
@@ -40,9 +43,16 @@ public:
         return {true, "disconnected", {}};
     }
     ApiResponse getPriorityKey(const std::string&) {
-        return {true, "", {{"setting", "camera-position"}}};
+        if (!requested.empty() && ++priorityReads >= 2 && !std::getenv("TEST_PRIORITY_STUCK")) {
+            priority = requested;
+            requested.clear();
+        }
+        return {true, "", {{"setting", priority}}};
     }
     ApiResponse setPriorityKey(const std::string&, const std::string& key) {
+        std::cout << "priority " << key << std::endl;
+        requested = key;
+        priorityReads = 0;
         return {true, "", {{"setting", key}}};
     }
     ApiResponse getAllProperties(const std::string&) {

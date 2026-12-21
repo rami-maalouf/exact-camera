@@ -64,6 +64,7 @@ class Session {
     cli::CameraWebController controller;
     std::set<std::string> usbIds;
     std::set<std::string> connected;
+    std::set<std::string> claimed;
 
     Json::Value response(const cli::ApiResponse& result) {
         auto reply = object(controller.toJson(result), "Invalid camera response.");
@@ -84,6 +85,37 @@ class Session {
             usbIds.insert(field(camera, "id"));
         }
         return reply;
+    }
+
+    std::string priority(const std::string& id) {
+        const auto read = controller.getPriorityKey(id);
+        const auto key = read.data.find("setting");
+        return read.success && key != read.data.end() ? key->second : "";
+    }
+
+    Json::Value selectPriority(const std::string& id, const std::string& target) {
+        const auto result = controller.setPriorityKey(id, target);
+        if (!result.success) return response(result);
+        if (target == "pc-remote") claimed.insert(id);
+        const auto until = std::chrono::steady_clock::now() + 1s;
+        do {
+            if (priority(id) == target) return response(result);
+            std::this_thread::sleep_for(50ms);
+        } while (std::chrono::steady_clock::now() < until);
+        return failure("Camera control priority was not confirmed. Check the camera and reconnect.");
+    }
+
+    Json::Value disconnect(const std::string& id) {
+        bool restored = true;
+        if (claimed.erase(id)) {
+            const auto current = priority(id);
+            restored = current == "camera-position" ||
+                (current == "pc-remote" && selectPriority(id, "camera-position")["success"].asBool());
+        }
+        const auto result = controller.disconnectCamera(id);
+        if (result.success) connected.erase(id);
+        if (!restored) return failure("Check the camera's control priority before continuing.");
+        return response(result);
     }
 
     Json::Value set(const std::string& id, const Json::Value& request) {
@@ -133,13 +165,14 @@ public:
             return response(result);
         }
         if (!connected.count(id)) return failure("Camera not connected.");
-        if (op == "disconnect") {
-            const auto result = controller.disconnectCamera(id);
-            if (result.success) connected.erase(id);
-            return response(result);
-        }
+        if (op == "disconnect") return disconnect(id);
         if (op == "priority") return response(controller.getPriorityKey(id));
-        if (op == "claim") return response(controller.setPriorityKey(id, "pc-remote"));
+        if (op == "claim") {
+            const auto current = priority(id);
+            if (current == "pc-remote") return response(controller.getPriorityKey(id));
+            if (current != "camera-position") return failure("Unknown camera control priority.");
+            return selectPriority(id, "pc-remote");
+        }
         if (op == "snapshot") return response(controller.getAllProperties(id));
         if (op == "get") return response(controller.getPropertyGeneric(id, field(request, "name")));
         if (op == "set") return set(id, request);
@@ -147,7 +180,8 @@ public:
     }
 
     void close() {
-        for (const auto& id : connected) controller.disconnectCamera(id);
+        const auto remaining = connected;
+        for (const auto& id : remaining) disconnect(id);
     }
 };
 }  // namespace

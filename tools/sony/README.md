@@ -29,7 +29,7 @@ The upstream installer asks for license acceptance and prepares the libraries fo
 bash tools/sony/build.sh .exact/alpha-sdk-api
 ```
 
-This reads the prepared checkout and checks its revision and tracked sources. It writes only under `.exact/sony/`. A build-local copy of the controller checks the SDK transport during discovery and connection because upstream also estimates the transport from the camera ID.
+This reads the prepared checkout and checks its revision and tracked sources. It writes only under `.exact/sony/`. A build-local copy of the controller checks the SDK transport during discovery and connection because upstream also estimates the transport from the camera ID. The copy leaves priority changes to Camera Deck, uses the camera's aperture data type, and keeps Auto ISO separate from the instantaneous sensitivity.
 
 To assemble a private app automatically, run `bun tools/package-mac.ts --sony .exact/alpha-sdk-api` from the repository root. For manual packaging, stage the entire `.exact/sony/Sony/` directory at `Camera Deck.app/Contents/Resources/Sony/` before signing. Keep the executable, adjacent SDK and OpenCV libraries, `Contents/Frameworks/CrAdapter/` subtree and licenses together. Build for the destination Mac's architecture. The helper expects a writable working directory for any captures the SDK transfers.
 
@@ -52,10 +52,10 @@ One JSON object in and one compact JSON object out per line, in order. Logs go t
 | `{"op":"list"}` | `cameras` with `id`, `model`, `connected` and `connectionType` |
 | `{"op":"connect","id":"ID"}` | Remote mode session |
 | `{"op":"priority","id":"ID"}` | Current priority in `data.setting` |
-| `{"op":"claim","id":"ID"}` | Set priority to `pc-remote` |
+| `{"op":"claim","id":"ID"}` | Request and confirm `pc-remote` only if the camera has priority |
 | `{"op":"snapshot","id":"ID"}` | All reported properties in `data.properties` |
 | `{"op":"get","id":"ID","name":"aperture"}` | Current property, writability and options in `data` |
 | `{"op":"set","id":"ID","name":"aperture","value":"0x230"}` | Submit one offered hex value and verify readback |
-| `{"op":"disconnect","id":"ID"}` | Release the session |
+| `{"op":"disconnect","id":"ID"}` | Restore priority if changed, then release the session |
 
 The app reads the available choices immediately before writing. The helper restricts writes to the nine settings in Camera Deck. It checks for confirmation for up to one second between SDK calls and never repeats the write. A timeout leaves the outcome uncertain. Refresh before making another adjustment.
