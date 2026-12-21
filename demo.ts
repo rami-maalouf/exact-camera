@@ -1,5 +1,5 @@
 // a fresh movie-mode camera for each explicit demo session. no ports or hardware access.
-export type Command = { op: string; id?: string; name?: string; value?: string };
+export type Command = { op: string; id?: string; name?: string; value?: string; driver?: 'apple' };
 export type Send = (command: Command) => Promise<Record<string, unknown>>;
 
 const hex = (n: number) => '0x' + (n < 0 ? n + 65536 : n).toString(16);

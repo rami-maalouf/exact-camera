@@ -31,18 +31,24 @@ final class SonyCamera: ExactModule {
         FileManager.default.isExecutableFile(atPath: executable.path)
     }
 
+    private var alternate: URL {
+        executable.deletingLastPathComponent().appending(path: "CameraDeckUSB")
+    }
+
     override func call(_ request: [String: Any]) throws -> [String: Any] {
         guard request["op"] as? String == "environment" else {
             throw ExactNativeRefusal("Unknown camera query.")
         }
-        return ["agent": context.agent, "installed": installed]
+        return ["agent": context.agent, "installed": installed,
+                "appleUSB": FileManager.default.isExecutableFile(atPath: alternate.path)]
     }
 
     override func later(_ request: [String: Any], reply: ExactReply) {
         guard !context.agent else { return reply.fail("Camera access is disabled in tests.") }
         guard let command = request as? [String: String], let op = command["op"],
               ["list", "connect", "disconnect", "priority", "claim", "snapshot", "get", "set"].contains(op),
-              command.keys.allSatisfy({ ["op", "id", "name", "value"].contains($0) }) else {
+              command.keys.allSatisfy({ ["op", "id", "name", "value"].contains($0) ||
+                  ($0 == "driver" && op == "list" && command["driver"] == "apple") }) else {
             return reply.fail("Invalid camera command.")
         }
         queue.async {
@@ -55,11 +61,26 @@ final class SonyCamera: ExactModule {
     // only discovery may launch the helper. never replay operations from an earlier session.
     private func sendNext() {
         guard active == nil, !waiting.isEmpty else { return }
-        let (command, reply) = waiting.removeFirst()
+        let (request, reply) = waiting.removeFirst()
+        var command = request
         active = reply
-        if child == nil && command["op"] == "list" {
-            do { try start() }
-            catch { return stop("Could not start Sony camera support on this Mac.") }
+        if command["op"] == "list" {
+            let helper = command.removeValue(forKey: "driver") == "apple" ? alternate : executable
+            // switching drivers is an explicit new discovery. release the usb interface first.
+            if let child, child.executableURL != helper {
+                try? writer?.close()
+                writer = nil
+                reader?.cancel()
+                reader = nil
+                guard exited.wait(timeout: .now() + 3) == .success else {
+                    return stop("The camera is still busy. Reconnect the USB cable.")
+                }
+                self.child = nil
+            }
+            if child == nil {
+                do { try start(helper) }
+                catch { return stop("Could not start Sony camera support on this Mac.") }
+            }
         }
         guard let writer, child?.isRunning == true else {
             return stop("The Sony camera session ended. Reconnect the camera.")
@@ -78,11 +99,13 @@ final class SonyCamera: ExactModule {
         }
     }
 
-    private func start() throws {
-        guard installed else { throw ExactNativeRefusal("Sony camera support is missing.") }
+    private func start(_ helper: URL) throws {
+        guard installed, FileManager.default.isExecutableFile(atPath: helper.path) else {
+            throw ExactNativeRefusal("Sony camera support is missing.")
+        }
         try FileManager.default.createDirectory(at: captures, withIntermediateDirectories: true)
         let process = Process()
-        process.executableURL = executable
+        process.executableURL = helper
         process.currentDirectoryURL = captures
         let input = Pipe(), output = Pipe()
         process.standardInput = input

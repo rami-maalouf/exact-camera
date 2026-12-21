@@ -105,6 +105,8 @@ enum TransportTests {
 
         let camera = makeCamera()
         Response(camera, ["op": "unknown"]).wait(500)
+        Response(camera, ["op": "set", "driver": "apple"]).wait(500)
+        Response(camera, ["op": "list", "driver": "unknown"]).wait(500)
         Response(camera, set).wait(500)
         let commands = [list, ["op": "connect", "id": "usb-1"], ["op": "snapshot"], set,
                         ["op": "get", "name": "refusal"], ["op": "priority"], ["op": "claim"], ["op": "disconnect"]]
@@ -117,6 +119,20 @@ enum TransportTests {
         precondition((replies[2]["data"] as? String)?.count == 512 * 1024)
         precondition(replies[4]["success"] as? Bool == false)
         print("passed ordered requests, shared process, large snapshot and camera refusal")
+
+        let other = binary.deletingLastPathComponent().appending(path: "CameraDeckUSB")
+        try FileManager.default.copyItem(at: binary, to: other)
+        let alternate = try Response(camera, ["op": "list", "driver": "apple"]).value()
+        precondition(alternate["pid"] as? Int != replies[0]["pid"] as? Int)
+        precondition(alternate["command"] as? [String: String] == list)
+        let same = try Response(camera, ["op": "connect"]).value()
+        precondition(same["pid"] as? Int == alternate["pid"] as? Int)
+        _ = try Response(camera, ["op": "disconnect"]).value()
+        let original = try Response(camera, list).value()
+        precondition(original["pid"] as? Int != alternate["pid"] as? Int)
+        precondition(original["sequence"] as? Int == 1)
+        try FileManager.default.removeItem(at: captures.appending(path: "quit"))
+        print("passed explicit driver switches and clean session boundaries")
 
         for name in ["eof", "invalid", "oversize", "hang"] {
             let fault = Response(camera, ["op": "get", "name": name])

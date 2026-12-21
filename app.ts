@@ -20,10 +20,8 @@ const object = (v: unknown): Json => v && typeof v === 'object' && !Array.isArra
 const message = (e: unknown) => e instanceof Error ? e.message : 'Check the USB cable and reconnect the camera.';
 const missing = 'USB control needs a build with the Sony camera helper. You can still try the demo.';
 
-function installed(native?: NativeModule | null) {
-  if (!native?.available) return false;
-  const env = native.call({ op: 'environment' });
-  return env.installed === true && env.agent === false;
+function environment(native?: NativeModule | null): Json {
+  return native?.available ? native.call({ op: 'environment' }) : {};
 }
 
 // keep raw hex for writes. sony can report negative ev as a sign-extended 64-bit number.
@@ -34,20 +32,48 @@ function normalize(name: string, value: string) {
   return '0x' + digits.replace(/^0+(?=.)/, '');
 }
 
+// some bodies enumerate stops from high to low. keep the slider and its buttons in sync.
+function stopOrder(name: string, value: string) {
+  const code = Number(normalize(name, value));
+  if (name === 'exposure-compensation') return code >= 0x8000 ? code - 0x10000 : code;
+  if (name === 'iso') return code === 0xffffff ? 0 : code & 0xffffff;
+  if (name === 'shutter-speed') {
+    const numerator = code >>> 16;
+    return numerator ? (code & 0xffff) / numerator : code;
+  }
+  return code;
+}
+
+function displayLabel(name: string, raw: unknown) {
+  const label = text(raw);
+  if (name === 'aperture') return label.replace(/^F(?=\d)/, 'f/');
+  if (name === 'iso') return label === 'ISO AUTO' ? 'Auto' : label.replace(/^ISO (?=\d)/, '');
+  if (name === 'focus-mode') return label.replace(/^AF_/, 'AF-');
+  if (name === 'white-balance' && label === 'AWB') return 'Auto';
+  if (name === 'movie-stabilization' && label === 'OFF') return 'Off';
+  if (name === 'exposure-program-mode' && /^(M_Manual|P_Auto|A_AperturePriority|S_ShutterSpeedPriority)$/.test(label)) {
+    return label[0];
+  }
+  return label.replace(/_/g, ' ');
+}
+
 function setting(name: string, title: string, raw: unknown): Setting {
   const p = object(raw);
   const current = normalize(name, text(p.current_hex_value ?? p.value));
-  const label = text(p.current_formatted ?? p.formatted) || 'Unavailable';
+  const label = displayLabel(name, p.current_formatted ?? p.formatted) || 'Unavailable';
   const options: Setting['choices'] = [];
   const seen = new Set<string>();
   for (const item of Array.isArray(p.available_values) ? p.available_values : []) {
     const o = object(item);
     const value = text(o.hex_value ?? o.value);
     const key = normalize(name, value);
-    const display = text(o.formatted);
+    const display = displayLabel(name, o.formatted);
     if (!key || !display || seen.has(key)) continue;
     seen.add(key);
     options.push({ value, label: display });
+  }
+  if (['exposure-compensation', 'aperture', 'iso', 'shutter-speed'].includes(name)) {
+    options.sort((a, b) => stopOrder(name, a.value) - stopOrder(name, b.value));
   }
   const index = options.findIndex(o => normalize(name, o.value) === current);
   const available = p.writable === true || p.writable === 'true';
@@ -111,8 +137,12 @@ async function request(send: Send, op: string, id = '', name = '', value = '') {
   return r;
 }
 
-function idle(installed: boolean, message = ''): Camera {
-  return { installed, message, session: '', model: '', battery: '', card: '', status: '', demo: false, exposure: [], video: [] };
+function idle(native?: NativeModule | null, message = ''): Camera {
+  const env = environment(native);
+  return {
+    installed: env.installed === true, appleUSB: env.appleUSB === true, message,
+    session: '', model: '', battery: '', card: '', status: '', demo: false, exposure: [], video: [],
+  };
 }
 
 function transport(session: Session, native?: NativeModule | null): Send {
@@ -125,13 +155,19 @@ let active: Session | undefined;
 let sequence = 0;
 
 const sources: Sources = {
-  connectCamera: async ([demo], _store, _storage, native) => {
+  connectCamera: async ([demo, apple], _store, _storage, native) => {
     if (active) return { error: 'Disconnect the current camera first.' };
-    if (!demo && !installed(native)) return { error: missing };
+    if (!demo) {
+      const env = environment(native);
+      if (env.agent !== false) return { error: env.agent ? 'Camera access is disabled in tests.' : missing };
+      if (env.installed !== true || (apple && env.appleUSB !== true)) return { error: missing };
+    }
     const session: Session = { token: String(++sequence), id: '', model: '', demo: demo ? demoCamera() : undefined };
     const send = transport(session, native);
     try {
-      const { cameras } = await request(send, 'list');
+      // explicitly select a driver only for discovery. never replay a failed operation on another driver.
+      const discover: Send = apple && !demo ? cmd => send({ ...cmd, driver: 'apple' }) : send;
+      const { cameras } = await request(discover, 'list');
       if (!Array.isArray(cameras)) throw new Error('Camera discovery failed. Try reconnecting.');
       if (cameras.length === 0) throw new Error('No camera found. Check the data cable and choose Remote Shoot (PC Remote).');
       if (cameras.length > 1) throw new Error('Connect just the camera you want to adjust.');
@@ -164,10 +200,10 @@ const sources: Sources = {
   },
   loadCamera: async (_args, _store, _storage, native) => {
     const session = active;
-    if (!session) return idle(installed(native));
+    if (!session) return idle(native);
     try {
       const result = await request(transport(session, native), 'snapshot', session.id);
-      if (active !== session) return idle(installed(native));
+      if (active !== session) return idle(native);
       const props = object(object(result.data).properties);
       const camera = object(result.camera);
       if (camera.connected !== true || text(camera.id) !== session.id ||
@@ -178,7 +214,7 @@ const sources: Sources = {
       const battery = formatted('battery-remain');
       const rows = ([name, title]: string[]) => setting(name, title, props[name]);
       return {
-        session: session.token, model: session.model, installed: !session.demo, demo: !!session.demo, message: '',
+        session: session.token, model: session.model, installed: !session.demo, appleUSB: false, demo: !!session.demo, message: '',
         battery: /^\d{1,3}%$/.test(battery) && Number(battery.slice(0,-1)) <= 100 ? battery : '',
         card: cardTime(formatted('media-slot1-remaining-time')),
         status: formatted('recording-state') || 'Connected', exposure: exposure.map(rows), video: video.map(rows),
@@ -188,7 +224,7 @@ const sources: Sources = {
         active = undefined;
         await request(transport(session, native), 'disconnect', session.id).catch(() => {});
       }
-      return idle(installed(native), message(e));
+      return idle(native, message(e));
     }
   },
   adjust: async ([token, name, target], _store, _storage, native) => {

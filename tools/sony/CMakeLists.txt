@@ -53,6 +53,44 @@ if(usb_source MATCHES "targetCamera->set_priority_key_to_pc_remote" OR
    NOT usb_source MATCHES "\"set_aperture\", false")
     message(FATAL_ERROR "Unexpected camera controller revision.")
 endif()
+
+# sdk 2.02 returns individual bytes for movie frame rates. the upstream
+# controller groups adjacent options into pairs in both read and write paths.
+string(FIND "${usb_source}" "else if (propertyName == \"movie-recording-frame-rate\")" fps_start)
+string(FIND "${usb_source}" "else if (propertyName == \"dro\")" fps_end)
+if(fps_start LESS 0 OR fps_end LESS_EQUAL fps_start)
+    message(FATAL_ERROR "Cannot isolate the frame rate formatter.")
+endif()
+math(EXPR fps_length "${fps_end} - ${fps_start}")
+string(SUBSTRING "${usb_source}" ${fps_start} ${fps_length} formatter)
+string(REPLACE "std::uint16_t" "std::uint8_t" byte_formatter "${formatter}")
+string(REPLACE "${formatter}" "${byte_formatter}" usb_source "${usb_source}")
+string(REPLACE "propertyName == \"movie-file-format\" || propertyName == \"movie-recording-frame-rate\" ||"
+    "propertyName == \"movie-file-format\" ||" usb_source "${usb_source}")
+string(REPLACE "propertyName == \"timecode-make\" || propertyName == \"movie-stabilization\" ||"
+    "propertyName == \"timecode-make\" || propertyName == \"movie-stabilization\" || propertyName == \"movie-recording-frame-rate\" ||"
+    usb_source "${usb_source}")
+
+# disabled values are invalid, including for write confirmation and control ownership.
+string(REPLACE "if (propertyName == \"unknown\") continue;"
+    "if (propertyName == \"unknown\" || !properties[i].IsGetEnableCurrentValue()) continue;"
+    usb_source "${usb_source}")
+string(REPLACE "data.currentValue = properties[0].GetCurrentValue();"
+    "if (!properties[0].IsGetEnableCurrentValue()) {
+                SDK::ReleaseDeviceProperties(camera->get_device_handle(), properties);
+                return data;
+            }
+            data.currentValue = properties[0].GetCurrentValue();"
+    usb_source "${usb_source}")
+string(REPLACE "auto priorityValue = properties[0].GetCurrentValue();"
+    "if (!properties[0].IsGetEnableCurrentValue()) {
+                SDK::ReleaseDeviceProperties(camera->get_device_handle(), properties);
+                response.success = false;
+                response.message = \"Camera control priority is unavailable.\";
+                return response;
+            }
+            auto priorityValue = properties[0].GetCurrentValue();"
+    usb_source "${usb_source}")
 file(CONFIGURE OUTPUT "UsbController.cpp" CONTENT "${usb_source}" @ONLY)
 
 if(PROTOCOL_TEST)
@@ -68,12 +106,16 @@ endif()
 # use the upstream sdk checks and core library without its web server target.
 unset(CAMERA_REMOTE_SDK CACHE)
 add_subdirectory("${shared}/core" core)
-add_executable(CameraDeckSony main.cpp "${CMAKE_CURRENT_BINARY_DIR}/UsbController.cpp"
+add_library(CameraDeckController STATIC "${CMAKE_CURRENT_BINARY_DIR}/UsbController.cpp"
     "${server}/src/device/CameraDeviceRest.cpp"
     "${server}/src/device/RestPropertyParsers.cpp"
     "${json}/jsoncpp.cpp")
-target_include_directories(CameraDeckSony PRIVATE "${server}/src" "${json}")
-target_link_libraries(CameraDeckSony PRIVATE CameraRemoteCore)
+target_include_directories(CameraDeckController PUBLIC "${server}/src" "${json}")
+target_link_libraries(CameraDeckController PUBLIC CameraRemoteCore)
+add_executable(CameraDeckSony main.cpp)
+target_link_libraries(CameraDeckSony PRIVATE CameraDeckController)
+add_executable(CameraDeckFormatTests tests/format.cpp)
+target_link_libraries(CameraDeckFormatTests PRIVATE CameraDeckController)
 set_target_properties(CameraDeckSony PROPERTIES
     BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path")
 
@@ -90,9 +132,7 @@ install(FILES
     "${cv}/libopencv_imgproc.408.dylib"
     DESTINATION .)
 install(FILES
-    "${lib}/CrAdapter/libCr_PTP_IP.dylib"
     "${lib}/CrAdapter/libCr_PTP_USB.dylib"
-    "${lib}/CrAdapter/libssh2.dylib"
     "${lib}/CrAdapter/libusb-1.0.0.dylib"
     DESTINATION Contents/Frameworks/CrAdapter)
 install(FILES "${ALPHA_SDK_API}/LICENSE" DESTINATION . RENAME LICENSE-alpha-sdk-api)

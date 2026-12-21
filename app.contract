@@ -24,6 +24,7 @@ shape Camera
   status: string
   demo: bool
   installed: bool
+  appleUSB: bool
   message: string
   exposure: Setting[]
   video: Setting[]
@@ -47,10 +48,10 @@ component CameraDeck
   action refreshSettings
     if online and not busy and not pending(cam)
       refresh cam
-  action connect(demo: bool)
+  action connect(demo: bool, apple: bool)
     if not busy and not online
       requested = true
-      send changed = connectCamera(demo)
+      send changed = connectCamera(demo, apple)
   action disconnect
     if online and not busy
       send changed = disconnectCamera(cam.session)
@@ -77,31 +78,36 @@ component CameraDeck
                     image "symbol:camera" font="-exact-large-title" aria-hidden=true
                     text (cam.installed ? "Connect your camera" : "Try the camera controls") font="-exact-title1" font-weight=600 testId="welcome"
                     if cam.installed
-                      text "Connect your Sony to this Mac with a USB-C data cable." color="-exact-secondary-label"
+                      text "Connect your Sony with a USB-C data cable." color="-exact-secondary-label" testId="setup"
                     else
                       text "Adjust a simulated Sony ZV-E10 II. This demo won’t connect to or change your camera." color="-exact-secondary-label" testId="setup"
                   if cam.installed
                     column gap=12
                       row gap=12 align-items="center"
-                        image "symbol:sf/video" aria-hidden=true
-                        text "Switch to Movie and disconnect your phone." flex=1
+                        column width=20 align-items="center"
+                          image "symbol:sf/video" aria-hidden=true
+                        text "Disconnect your phone and select Movie mode." flex=1
                       row gap=12 align-items="center"
-                        image "symbol:sf/cable.connector" aria-hidden=true
-                        text "Turn on the camera and choose Remote Shoot (PC Remote)." flex=1
+                        column width=20 align-items="center"
+                          image "symbol:sf/cable.connector" aria-hidden=true
+                        text "Choose Remote Shoot (PC Remote) on the Sony." flex=1
                   if error != "" or (requested and cam.message != "") or failed(cam)
                     text (error != "" ? error : cam.message != "" ? cam.message : "Check the connection and try again.") color="-exact-system-red" testId="connection-error"
                   row justify-content="center" flex-wrap="wrap" gap=12
                     if cam.installed
-                      button press=connect(false) buttonStyle="bordered-prominent" disabled=busy testId="connect"
+                      button press=connect(false, false) buttonStyle="bordered-prominent" disabled=busy testId="connect"
                         text (busy ? "Connecting…" : "Connect Camera")
-                      button press=connect(true) disabled=busy testId="demo"
+                      if cam.appleUSB and not busy and (error != "" or (requested and cam.message != ""))
+                        button press=connect(false, true) testId="apple-usb"
+                          text "Try macOS USB"
+                      button press=connect(true, false) disabled=busy testId="demo"
                         text "Try Demo"
                     else
-                      button press=connect(true) buttonStyle="bordered-prominent" disabled=busy testId="demo"
+                      button press=connect(true, false) buttonStyle="bordered-prominent" disabled=busy testId="demo"
                         text "Open Demo"
                   column gap=6 padding=16 background-color="-exact-secondary-background" border-radius=12
                     text "Going live?" font="-exact-headline"
-                    text "Set exposure before switching to USB Streaming. For adjustments during a stream, use HDMI capture for video and USB for control." color="-exact-secondary-label"
+                    text "Set exposure before switching to USB Streaming. To adjust it live, use HDMI for video and USB for control." color="-exact-secondary-label"
           else
             list id="camera" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
               section

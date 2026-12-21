@@ -20,7 +20,7 @@ const native: NativeModule = {
 const ask = async <S extends Source>(source: S, args: Args<S>): Promise<Result<S>> =>
   answer(source, args, undefined as never, undefined as never, native);
 const read = () => ask('loadCamera', []);
-const connect = () => ask('connectCamera', [false]);
+const connect = () => ask('connectCamera', [false, false]);
 const ops = () => calls.map(c => c.op);
 
 async function open() {
@@ -41,7 +41,7 @@ afterEach(async () => {
 test('no network grants, implicit connections or hardware in demo', async () => {
   expect(grants).toBe('');
   expect((await read()).session).toBe('');
-  expect(await ask('connectCamera', [true])).toEqual({ error: '' });
+  expect(await ask('connectCamera', [true, false])).toEqual({ error: '' });
   const cam = await read();
   expect(cam.demo).toBe(true);
   await ask('adjust', [cam.session, 'aperture', '+']);
@@ -56,6 +56,20 @@ test('one discovery per session and one bulk read per refresh', async () => {
   expect(cam.exposure.map(s => s.label)).toEqual(['A', 'f/5.6', '1/60', '100', '0.0 EV']);
   expect(cam.video.map(s => s.label)).toEqual(['Auto', 'AF-C', '30p', 'Standard']);
   expect(cam.card).toBe('1h left');
+});
+
+test('macOS USB needs an explicit second attempt and selects its helper only at discovery', async () => {
+  const both = { ...native, call: () => ({ installed: true, appleUSB: true, agent: false }) };
+  const attempt = (apple: boolean) => answer('connectCamera', [false, apple], undefined as never, undefined as never, both);
+  intercept = async cmd => cmd.op === 'list' && !cmd.driver ? { success: true, cameras: [] } : fake(cmd);
+  expect((await attempt(false)).error).toContain('No camera found');
+  expect(ops()).toEqual(['list']);
+  expect((await attempt(true)).error).toBe('');
+  const { session } = await read();
+  expect((await attempt(false)).error).toContain('Disconnect');
+  await ask('adjust', [session, 'aperture', '+']);
+  expect(calls.filter(c => c.driver)).toEqual([{ ...calls[1], op: 'list', driver: 'apple' }]);
+  expect(ops().filter(op => op === 'set')).toHaveLength(1);
 });
 
 test('claim once when needed and release after a failed claim', async () => {
@@ -101,6 +115,53 @@ test('uses exact offered hex even when current EV is sign-extended', async () =>
   } : { success: true };
   expect(await ask('adjust', [token, 'exposure-compensation', '+'])).toEqual({ error: '' });
   expect(calls.at(-1)).toMatchObject({ op: 'set', value: '0x0000' });
+});
+
+test('a camera listing stops in reverse still gets brighter when stepping right', async () => {
+  const token = await open();
+  intercept = async cmd => {
+    const result = await fake(cmd);
+    if (cmd.op === 'snapshot') {
+      const { properties } = result.data as { properties: Record<string, { available_values: unknown[] }> };
+      for (const key of ['exposure-compensation', 'iso', 'aperture']) properties[key].available_values.reverse();
+    }
+    if (cmd.op === 'get') {
+      const row = result.data as { available_values: unknown[] };
+      return { ...result, data: { ...row, available_values: [...row.available_values].reverse() } };
+    }
+    return result;
+  };
+  const rows = (await read()).exposure;
+  expect(rows[4].choices[0].label).toBe('-2.0 EV');
+  expect(rows[1].choices[0].label).toBe('f/3.5');
+  expect(rows[3].choices[0].label).toBe('Auto');
+  await ask('adjust', [token, 'exposure-compensation', '+']);
+  expect((await read()).exposure[4].label).toBe('+0.3 EV');
+});
+
+test('the Sony helper uses the same display labels as the demo without changing IDs', async () => {
+  await open();
+  intercept = async cmd => {
+    const result = await fake(cmd);
+    if (cmd.op !== 'snapshot') return result;
+    const { properties } = result.data as { properties: Record<string, unknown> };
+    for (const [key, code, display] of [
+      ['exposure-program-mode', '0x8051', 'Movie_A'], ['aperture', '0x230', 'F5.6'],
+      ['iso', '0xffffff', 'ISO AUTO'], ['focus-mode', '0x3', 'AF_C'], ['white-balance', '0x0', 'AWB'],
+    ]) {
+      properties[key] = {
+        current_hex_value: code, current_formatted: display, writable: true,
+        available_values: [{ hex_value: code, formatted: display }, { hex_value: '0x1', formatted: 'Other' }],
+      };
+    }
+    return result;
+  };
+  const { exposure, video } = await read();
+  expect(exposure[0].label).toBe('Movie A');
+  expect(exposure[1].choices).toContainEqual({ label: 'f/5.6', value: '0x230' });
+  expect(exposure[3].label).toBe('Auto');
+  expect(video[0].label).toBe('Auto');
+  expect(video[1].label).toBe('AF-C');
 });
 
 test('disabled and stale values, unknown names and absent current values cannot write', async () => {
@@ -217,10 +278,14 @@ test('unknown priority never prompts a blind takeover', async () => {
 });
 
 test('an installed helper and an explicit connection are both required', async () => {
-  for (const env of [{ installed: false, agent: false }, { installed: true, agent: true }]) {
+  for (const env of [{ installed: false, agent: false }, { installed: true, appleUSB: true, agent: true }]) {
     const blocked = { ...native, call: () => env };
-    const result = await answer('connectCamera', [false], undefined as never, undefined as never, blocked);
-    expect(result.error).not.toBe('');
+    const idle = await answer('loadCamera', [], undefined as never, undefined as never, blocked);
+    expect(idle.installed).toBe(env.installed);
+    for (const alternate of [true, false]) {
+      const result = await answer('connectCamera', [false, alternate], undefined as never, undefined as never, blocked);
+      expect(result.error).not.toBe('');
+    }
   }
   expect(calls).toHaveLength(0);
 });

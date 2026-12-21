@@ -1,6 +1,14 @@
 # Camera Deck for Mac
 
-Camera Deck is a compact setup panel for one Sony camera. Open the demo to try the nine settings without equipment. It starts in aperture priority at f/5.6. The separate USB build needs the Sony Camera Remote SDK. Its hardware path has **not yet been tested with a ZV-E10 II**.
+Camera Deck is a compact setup panel for one Sony camera. The private USB build includes Sony's Camera Remote SDK and a second connection option using macOS ImageCaptureCore. Both work locally. You don't need to install a driver, run a server or keep another Mac powered on. **Live control on the ZV-E10 II still needs a hardware test.**
+
+## Connect the MacBook
+
+Disconnect the phone from the camera and quit other camera remote apps. Switch the camera to Movie and turn it on. Connect a USB-C data cable directly to the MacBook and choose **Remote Shoot (PC Remote)** on the Sony. If the camera skips the choice, set **Setup > USB > USB Connection Mode > Sel. When Connect** and reconnect. Allow the accessory if macOS prompts you.
+
+Open the USB build and click **Connect Camera**. Compare the model and exposure with the camera display before changing anything. If the connection fails, check the cable and USB mode, then use **Try macOS USB** to try Apple's connection path. It speaks Sony's version 3 remote protocol. Each attempt uses one driver at a time. Neither driver retries writes on the other.
+
+Click **Disconnect** before unplugging. If Camera Deck took control of the exposure dials, it requests the original priority back and checks for confirmation. If power or USB is interrupted, check the dials on the camera before continuing.
 
 ## Choose the connection
 
@@ -41,7 +49,7 @@ For USB, first [prepare the pinned camera controller and Sony archive](tools/son
 bun tools/package-mac.ts --sony .exact/alpha-sdk-api
 ```
 
-The command prints the local ZIP path under `.exact/packages/`. The Mac development builds are for private testing. They are not notarized for distribution. Keep the SDK, extracted libraries and USB build local. No server command, port or network account is needed. The app starts a private helper when you click **Connect Camera**. It uses the upstream controller's SDK integration over standard input and output, with USB filtering. If the SDK transfers stills, the helper works in `~/Library/Application Support/Camera Deck/Captures`.
+The command prints the local ZIP path under `.exact/packages/` or the directory specified by `CAMERA_DECK_OUTPUT`. The Mac development builds are for private testing and are not notarized for distribution. Keep the SDK, extracted libraries and USB build private. The app starts a local helper only when asked to connect. Each helper uses private pipes. The Sony build omits the IP discovery adapter. If the SDK transfers stills, the working directory is `~/Library/Application Support/Camera Deck/Captures`.
 
 The app reads one snapshot per two-second refresh while connected. For a change, it rechecks the setting against the same camera session and uses the exact value offered. The helper waits for camera readback and never blindly repeats a write. After an unconfirmed change, check the camera before continuing. The current scope is setup. There is no live preview, movie record button, saved preset, Wi-Fi session or multi-camera control.
 
@@ -54,9 +62,10 @@ bun exact.mjs test mac
 bun exact.mjs verify
 bash tools/sony/test.sh .exact/alpha-sdk-api
 bun tools/swift-tests/run.ts --with-test-helper
+bash tools/usb/test.sh
 ```
 
-`test mac` drives the Mac UI in demo mode. Exact's `verify` exercises the shared view on the web, including largest text, light and dark appearances. Neither opens hardware. The protocol and Swift tests use the upstream JSON library and a substitute controller. They cover delayed confirmation, negative EV, malformed messages, a stopped helper, reconnect and quit. They do not establish Sony SDK compatibility or camera latency.
+`test mac` drives the Mac UI in demo mode. Exact's `verify` exercises the shared view on the web, including largest text, light and dark appearances. Neither opens hardware. The protocol and Swift tests cover delayed confirmation, negative EV, malformed messages, driver switching, a stopped helper, reconnect and quit. The USB tests also send simulated binary responses through the property decoder and session. Packaging runs the actual SDK controller's formatters against synthetic property bytes. These tests do not establish camera latency or real device behavior.
 
 ## First camera session
 
