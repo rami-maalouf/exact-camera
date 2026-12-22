@@ -66,7 +66,7 @@ struct CheckDetails: View {
 struct AboutSection: View {
     var body: some View {
         Section("Camera Deck") {
-            LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+            LabeledContent("Version", value: version)
             NavigationLink("Open source licenses") {
                 ScrollView {
                     Text(licenses).textSelection(.enabled).font(.footnote)
@@ -75,6 +75,13 @@ struct AboutSection: View {
                 .navigationTitle("Licenses").navigationBarTitleDisplayMode(.inline)
             }
         }
+    }
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        let release = info?["CFBundleShortVersionString"] as? String ?? "1.0"
+        guard let build = info?["CFBundleVersion"] as? String else { return release }
+        return "\(release) (\(build))"
     }
 
     private var licenses: String {

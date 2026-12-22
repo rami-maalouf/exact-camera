@@ -37,11 +37,11 @@ struct WelcomeView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 0) {
-                        step("1", "Turn on Remote Shooting", "On the camera, go to MENU → Network → Cnct./Remote Sht. → Remote Shoot Function.")
+                        step("1", "Prepare the Sony", "MENU → Network → Wi-Fi → Wi-Fi Connect → Off. This lets the camera host its own network.")
                         Divider().padding(.leading, 44)
-                        step("2", "Open Wi-Fi Direct Info.", "In that menu, choose Wi-Fi Direct Info. → OK. Keep the name and password on screen.")
+                        step("2", "Turn on Remote Shooting", "Find it in Network → Cnct./Remote Sht. → Remote Shoot Function. Then select Wi-Fi Direct Info. → OK.")
                         Divider().padding(.leading, 44)
-                        step("3", "Join on your iPhone", "In Settings → Wi-Fi, join that network. Return here and allow Local Network access.")
+                        step("3", "Join on your iPhone", "Keep the password visible. In Settings → Wi-Fi, join the Sony network. Return here and allow Local Network.")
                     }
                     .padding(.horizontal, 18)
                     .background(.card, in: .rect(cornerRadius: 22))
@@ -127,6 +127,7 @@ private struct HelpView: View {
                     Text("If automatic detection fails, find Router under Settings → Wi-Fi → ⓘ beside the Sony network. Enter that address in Connection options.")
                 }
                 Section("During a shoot") {
+                    Text("To verify control, select A or M with the camera idle. Tap Check aperture control, then Run Check. The phone reads back one change and the return to your starting aperture.")
                     Text("In standby, Camera Deck requests control of the dials. Disconnect before changing networks so it can return control. Recording on the camera continues if the phone disconnects.")
                     Text("HDMI can stay connected to a capture card. Camera Deck sends commands directly over Wi-Fi.")
                 }

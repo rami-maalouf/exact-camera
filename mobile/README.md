@@ -4,18 +4,26 @@
 
 The target is an iPhone 16 Pro and a Sony ZV-E10 II (ZV-E10M2). The camera supplies Wi-Fi. HDMI can keep carrying video to the Cam Link. The phone owns the remote session, so both Macs can be off. A shared Wi-Fi network is optional.
 
-An end-to-end pass requires the physical phone to read the actual camera's model and current aperture, move one supported stop, confirm the result by reading the camera, restore the original stop and confirm it again. The camera must be idle. Recording is always a separate, intentional action. A network simulator can exercise the interface and the wire protocol but cannot establish this hardware result.
+An end-to-end pass requires the physical phone to read the actual camera's model and current aperture, move one supported aperture step, confirm the result by reading the camera, restore the original value and confirm it again. The camera must be idle. Recording is always a separate, intentional action. A network simulator can exercise the interface and the wire protocol but cannot establish this hardware result.
 
 ## First connection
 
 1. Put the ZV-E10 II in Movie, select A or M and attach a lens with adjustable aperture. Stop recording and close other camera remotes, including Creators’ App. Keep HDMI connected if you want to see the changes on your capture card.
 2. In **MENU > Network > Wi-Fi**, turn **Wi-Fi Connect** off for a direct session. Under **Network > Cnct./Remote Sht. > Remote Shoot Function**, turn **Remote Shooting** on. Choose **Wi-Fi Direct Info. > OK** and keep the name and password on the camera display.
 3. In **iPhone Settings > Wi-Fi**, join that network using the displayed password. Stay connected even if iOS reports no internet. Open Camera Deck, tap **Connect Camera** and allow **Local Network**. The app uses the Wi-Fi gateway. If detection fails, open **Connection options** and enter the **Router** address from iOS Wi-Fi details.
-4. Compare the live image, camera model, battery and current exposure to the physical camera. Tap **Check aperture control > Run Check**. Keep the camera idle and connected. The green check requires two camera readbacks. If interrupted, check the original aperture shown on the phone and restore it manually if necessary.
+4. Compare the live image, camera model, battery and current exposure to the physical camera. Tap **Check aperture control > Run Check**. Keep the camera idle and connected. The green check requires two camera readbacks. If interrupted, check the original aperture shown on the phone and restore it manually if necessary. The latest result stays available in **Camera settings** or in **Connection help** on the welcome screen.
 5. Use the sliders, plus/minus buttons and mode picker. **Camera settings** includes white balance, focus mode, frame rate and stabilization when offered by the camera. **Presets** saves the active exposure values and white balance. A preset stops on the first unsupported change. Earlier changes can remain applied.
 6. Use **Camera settings > Disconnect Camera** before leaving the network. During standby the app requests dial priority when the body offers it and releases its own claim on a normal disconnect. If the connection is lost, check the camera's dial priority and recording status. The app never replays a pending change after a reconnect.
 
 Sony documents the [camera menu](https://helpguide.sony.net/ilc/2430/v1/en/contents/0903_pc_remote_function.html), [iPhone Wi-Fi Direct setup](https://helpguide.sony.net/promobile/mc/v1/en/contents/connecting_wi-fi_fx3.html) and [HDMI with independent control](https://helpguide.sony.net/promobile/mc/v1/en/contents/connecting_hdmi_uvc.html). For comparison, Sony lists [Monitor & Control support](https://helpguide.sony.net/promobile/mc/v1/en/contents/supported_camera.html) for this camera from firmware 1.02. That support describes Sony’s own app.
+
+### If a control is unavailable
+
+If the connection fails, confirm that the iPhone stayed on the camera's network and allow Local Network in iPhone Settings for Camera Deck. Close the camera menu after the connection is established. If another remote has control, disconnect it and tap **Enable remote controls** when the camera is idle.
+
+For aperture, use A or M. For shutter speed, use S or M. In M, try **Auto** beside ISO to enable exposure compensation. The available choices come from the camera. After switching exposure modes, Camera Deck waits 500 ms before reading the new choices and sending the next adjustment. Changes within the same mode skip that delay.
+
+If you switch apps, Camera Deck releases its session and tries to reconnect to the same body when you return. **Disconnect Camera** ends the session until you ask to connect again. A missing preview can be retried independently of the controls.
 
 ### When the camera asks for access authentication
 

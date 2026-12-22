@@ -50,7 +50,7 @@ struct DeckView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let message = store.message {
                 DeckNotice(text: message, symbol: "info.circle") { store.message = nil }
-                    .padding(.horizontal, 14).padding(.bottom, 6).background(.backdrop)
+                    .padding(.horizontal, 14).padding(.vertical, 8).background(.backdrop)
             }
         }
         .overlay {
@@ -272,6 +272,9 @@ struct DeckView: View {
         if store.verifiedThisSession, let check = store.check {
             return "\(check.original.label) → \(check.target.label) → \(check.original.label)"
         }
+        if let progress = store.progress { return progress }
+        if !store.pending.isEmpty { return "Waiting for the camera" }
+        if !store.snapshot.hasControl { return "Camera has control" }
         if let (start, next) = store.testStops { return "\(start.label) → \(next.label) → \(start.label)" }
         if !store.snapshot.isIdle { return "Wait for standby" }
         return "Use A or M and an adjustable lens"
