@@ -44,7 +44,10 @@ func TestHostScope(t *testing.T) {
 			t.Errorf("invalid %s", host)
 		}
 	}
-	for _, host := range []string{"", "255.255.255.255", "172.32.0.1", "example.com", "127.0.0.1", "0.0.0.0", "192.168.0.1:22", "224.0.0.1", "::1"} {
+	if validHost("127.0.0.1") != loopbackTests || (authPort("127.0.0.1") == 15742) != loopbackTests || authPort("192.168.0.2") != 22 {
+		t.Fatal("fixture must be restricted to simulator loopback")
+	}
+	for _, host := range []string{"", "255.255.255.255", "172.32.0.1", "example.com", "127.0.0.2", "0.0.0.0", "192.168.0.1:22", "224.0.0.1", "::1"} {
 		if validHost(host) {
 			t.Errorf("accepted %s", host)
 		}

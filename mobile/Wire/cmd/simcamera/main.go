@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"flag"
 	"fmt"
 	"image"
 	"image/color"
@@ -29,6 +30,8 @@ type camera struct {
 
 func main() {
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
+	home := flag.Bool("home", false, "serve the simulated home wi-fi sign-in on loopback")
+	flag.Parse()
 	commands, err := net.Listen("tcp4", "127.0.0.1:15740")
 	if err != nil {
 		log.Fatal(err)
@@ -40,6 +43,11 @@ func main() {
 	}
 	defer frames.Close()
 	go func() { log.Print(http.Serve(frames, http.HandlerFunc(chart))) }()
+	if *home {
+		if err := startHome(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	c := camera{values: map[uint16]int64{
 		0xd25a: 0, 0xd21d: 0, 0xd218: 84, 0x500e: 0x78051, 0x5007: 560, 0xd20d: 0x1003c,
 		0xd21e: 400, 0x5010: 0, 0x5005: 2, 0x500a: 0x8004, 0xd286: 5, 0xd0da: 2,

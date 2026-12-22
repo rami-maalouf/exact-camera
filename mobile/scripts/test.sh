@@ -9,6 +9,7 @@ trap 'rm -f "$workdir/tests"; rmdir "$workdir"' EXIT
     go mod verify
     go vet ./...
     go test -race -timeout 45s ./...
+    go test -tags decksim -run '^TestHostScope$' .
 )
 fixture="$(cd Wire && go list -m -f '{{.Dir}}' github.com/knallli/alpha2go)/ptpip/testdata/a6700-9209.bin"
 xcrun swiftc -swift-version 6 -warnings-as-errors -parse-as-library \

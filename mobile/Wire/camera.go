@@ -96,7 +96,7 @@ type camera struct {
 
 func validHost(host string) bool {
 	ip, err := netip.ParseAddr(host)
-	return err == nil && ip.Is4() && (ip.IsPrivate() || ip.IsLinkLocalUnicast() || (loopbackTests && ip.IsLoopback()))
+	return err == nil && ip.Is4() && (ip.IsPrivate() || ip.IsLinkLocalUnicast() || (loopbackTests && host == "127.0.0.1"))
 }
 
 // read the advertised key for comparison with the camera, then terminate the

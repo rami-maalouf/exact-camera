@@ -7,11 +7,20 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
 )
+
+// the simulator's fake camera never shares a listener with macos remote login.
+func authPort(host string) int {
+	if loopbackTests && host == "127.0.0.1" {
+		return 15742
+	}
+	return 22
+}
 
 // the preview and the controls have independent callers. removing a handle
 // prevents new work while any in-flight call retains its own reference.
@@ -39,7 +48,7 @@ func deck_fingerprint(address *C.char) C.DeckReply {
 	if !validHost(host) {
 		return reply(nil, errAddress)
 	}
-	key, err := fingerprint(net.JoinHostPort(host, "22"))
+	key, err := fingerprint(net.JoinHostPort(host, strconv.Itoa(authPort(host))))
 	return reply([]byte(key), err)
 }
 
@@ -52,7 +61,7 @@ func deck_open(address, identifier, username, password, pin *C.char) C.DeckReply
 	}
 	var auth *login
 	if username != nil || password != nil || pin != nil {
-		auth = &login{user: C.GoString(username), password: C.GoString(password), fingerprint: C.GoString(pin)}
+		auth = &login{user: C.GoString(username), password: C.GoString(password), fingerprint: C.GoString(pin), port: authPort(host)}
 	}
 	c, err := connect(net.JoinHostPort(host, "15740"), [16]byte(guid), auth)
 	if err != nil {
