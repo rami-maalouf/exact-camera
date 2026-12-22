@@ -56,7 +56,7 @@ import UIKit
         check = library.lastCheck
     }
 
-    var interactive: Bool { phase == .connected && progress == nil }
+    var interactive: Bool { phase == .connected && progress == nil && pending[.mode] == nil }
     var ready: Bool { interactive && pending.isEmpty }
     var availablePresets: [CameraPreset] {
         presets.filter { $0.model == identity?.model && $0.movie == snapshot.movieMode }

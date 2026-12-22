@@ -32,7 +32,11 @@ struct PresetFailure: LocalizedError {
     let reason: String
 
     var errorDescription: String? {
-        let prefix = applied == 0 ? "" : "\(applied) changes confirmed. "
+        let prefix = switch applied {
+        case 0: ""
+        case 1: "1 change confirmed. "
+        default: "\(applied) changes confirmed. "
+        }
         return "\(prefix)Stopped at \(setting). \(reason)"
     }
 }
@@ -104,6 +108,9 @@ struct PresetFailure: LocalizedError {
         }
         if p.current == value { return }
         try await link.write(p.code, bytes: p.payload(value))
+        // sony can acknowledge a program change before the exposure controls
+        // are ready. read the new choices only after the documented interval.
+        if setting == .mode { try await Task.sleep(for: .milliseconds(500)) }
         try await confirm(p.code, value: value)
     }
 

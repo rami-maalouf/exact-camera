@@ -22,9 +22,10 @@ import (
 var little = binary.LittleEndian
 
 type camera struct {
-	mu      sync.Mutex
-	values  map[uint16]int64
-	pressed bool
+	mu          sync.Mutex
+	values      map[uint16]int64
+	pressed     bool
+	modeChanged time.Time
 }
 
 func main() {
@@ -159,6 +160,14 @@ func (c *camera) handle(op uint16, arg uint32, input []byte) (uint16, []byte) {
 			}
 			for _, stop := range p.Settable {
 				if v.Int == stop.Int {
+					switch arg {
+					case 0x500e:
+						c.modeChanged = time.Now()
+					case 0x5007, 0xd20d, 0xd21e, 0x5010:
+						if time.Since(c.modeChanged) < 500*time.Millisecond {
+							return 0x2019, nil
+						}
+					}
 					log.Printf("write %04x %d -> %d", arg, c.values[p.Code], v.Int)
 					c.values[p.Code] = v.Int
 					return ok, nil

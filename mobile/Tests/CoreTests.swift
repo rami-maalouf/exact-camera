@@ -21,6 +21,7 @@ private actor TestBody: CameraLink {
     var delayNext = false
     var overrideValue: UInt64?
     var pollAfterMove = 0
+    var modeChanged: ContinuousClock.Instant?
 
     init(priority: UInt64 = 0, aperture: UInt64 = 560) {
         let descriptors: [(UInt16, UInt64, Int, [UInt64])] = [
@@ -64,6 +65,12 @@ private actor TestBody: CameraLink {
         let change = Change(code, value)
         writes.append(change)
         precondition(bytes.count == values[code]?.width)
+        if code == Setting.mode.code {
+            modeChanged = .now
+        } else if let modeChanged, Setting.sliders.contains(where: { $0.code == code }),
+                  modeChanged.duration(to: .now) < .milliseconds(500) {
+            throw CameraError.busy
+        }
         if ignoreNext { ignoreNext = false; return }
         if delayNext { delayNext = false; delayed = change; return }
         put(code, value)
@@ -102,6 +109,7 @@ private actor TestBody: CameraLink {
         try await check()
         try await failures()
         try await presets()
+        try await modeChange()
         try await recording()
     }
 
@@ -209,11 +217,27 @@ private actor TestBody: CameraLink {
             fatalError("preset accepted locked aperture")
         } catch let failure as PresetFailure {
             precondition(failure.applied == 1 && failure.setting == "Aperture")
+            precondition(failure.localizedDescription.hasPrefix("1 change confirmed."))
         }
         await link.put(0x500e, 1)
         await expect(.unsafeMode) { try await s.apply(copy) }
         await expectWrites(link, [Change(0xd21e, 400), Change(0x5007, 560), Change(0xd21e, 400)])
         print("pass: preset persistence, revalidation, partial changes and movie/photo separation")
+    }
+
+    static func modeChange() async throws {
+        let link = TestBody(priority: 1)
+        let session = CameraSession(link: link)
+        try await session.refresh()
+        let preset = try CameraPreset(name: "Manual", model: link.identity.model, snapshot: session.snapshot)
+        await link.put(0x500e, 0x78051)
+        await link.put(0xd21e, 100)
+        try await session.apply(preset)
+        try await session.set(.mode, value: 0x78051)
+        try await session.set(.aperture, value: 630)
+        await expectWrites(link, [Change(0x500e, 0x78053), Change(0xd21e, 400),
+                                  Change(0x500e, 0x78051), Change(0x5007, 630)])
+        print("pass: presets and manual changes respect the camera's 500 ms mode transition")
     }
 
     static func recording() async throws {
