@@ -66,9 +66,9 @@ enum CameraError: Int32, Error, LocalizedError {
         switch self {
         case .address: "Enter the camera’s local IPv4 address, or join its Wi-Fi first."
         case .unsupported: "The device that answered isn’t a supported Sony camera. Check the network."
-        case .remote: "Turn on Remote Shooting and close any other remote app. Check the camera for a prompt."
+        case .remote: "Close other remotes. On the Sony, choose \(CameraMenu.remote.path)."
         case .fingerprint: "The camera’s fingerprint changed. No password was sent. Verify this camera again."
-        case .login: "Check the user and password on the camera’s Access Authen. Info screen."
+        case .login: "Check the camera user and password under \(CameraMenu.credentials.path)."
         case .permission: "Allow Local Network for Camera Deck in iPhone Settings, then try again."
         case .busy: "The camera is busy. Close its menu or wait a moment, then try again."
         case .rejected: "The camera declined that change. Check its mode and try another setting."

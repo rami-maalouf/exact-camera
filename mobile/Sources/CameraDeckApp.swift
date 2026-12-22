@@ -15,6 +15,7 @@ struct CameraDeckApp: App {
                 }
             }
             .tint(.deck)
+            .modifier(DeckTheme())
             .onChange(of: scene, initial: true) { _, phase in
                 switch phase {
                 case .background: store.suspend()

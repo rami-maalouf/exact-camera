@@ -55,24 +55,32 @@ struct ExposureRow: View {
     }
 
     private var title: some View {
-        Text(setting.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary.opacity(0.68))
+        let icon = switch setting {
+        case .aperture: "camera.aperture"
+        case .shutter: "timer"
+        case .iso: "sensor"
+        case .compensation: "sun.max"
+        default: "slider.horizontal.3"
+        }
+        return Label(setting.title, systemImage: icon)
+            .font(.subheadline.weight(.semibold)).foregroundStyle(.detail)
             .fixedSize(horizontal: true, vertical: false)
     }
 
     @ViewBuilder private var lock: some View {
         if store.snapshot.hasControl {
             Label(store.snapshot.lockMessage(for: setting), systemImage: "lock.fill")
-                .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+                .font(.caption).foregroundStyle(.detail).labelStyle(.titleAndIcon)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
+            Image(systemName: "lock.fill").font(.caption).foregroundStyle(.detail)
                 .accessibilityLabel("Camera has control")
         }
     }
 
     private func readout(_ stop: Stop?) -> some View {
         Text(stop?.label ?? "N/A")
-            .font(.system(.title3, design: .rounded).weight(.semibold))
+            .font(.system(.title3, design: .monospaced).weight(.semibold))
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .monospacedDigit().lineLimit(1)
             .foregroundStyle(store.pending[setting] != nil ? Color.deck : Color.primary)
@@ -109,7 +117,7 @@ struct ExposureRow: View {
             Image(systemName: amount > 0 ? "plus" : "minus")
                 .font(.body.weight(.semibold)).frame(width: 30, height: 30)
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .background(Color(uiColor: .tertiarySystemFill), in: .circle)
+                .foregroundStyle(.deck).background(.controlFill, in: .circle)
                 .frame(width: 44, height: 44).contentShape(.rect)
         }
         .buttonStyle(.plain).disabled(adjacent == nil)

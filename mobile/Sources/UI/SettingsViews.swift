@@ -23,6 +23,7 @@ struct MoreView: View {
                         }
                     }
                 }
+                .listRowBackground(Color.card)
                 Section("Camera") {
                     LabeledContent("Model", value: store.identity?.model ?? "")
                     if let firmware = store.identity?.firmware, !firmware.isEmpty {
@@ -40,11 +41,14 @@ struct MoreView: View {
                     }
                     .disabled(!store.ready)
                 }
+                .listRowBackground(Color.card)
                 if let check = store.check {
-                    Section("Latest check") { CheckDetails(check: check) }
+                    Section("Latest check") { CheckDetails(check: check) }.listRowBackground(Color.card)
                 }
+                AppearanceSection()
                 AboutSection()
             }
+            .deckList()
             .navigationTitle("Camera settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
@@ -83,6 +87,7 @@ struct PresetsView: View {
                 } header: {
                     Text("Current settings")
                 }
+                .listRowBackground(Color.card)
                 Section {
                     TextField("Name, e.g. Livestream", text: $name)
                         .focused($editing).submitLabel(.done).onSubmit(save)
@@ -93,6 +98,7 @@ struct PresetsView: View {
                 } footer: {
                     Text("Presets stay on this iPhone. Focus, frame rate and stabilization stay unchanged.")
                 }
+                .listRowBackground(Color.card)
                 if !store.availablePresets.isEmpty {
                     Section(store.snapshot.movieMode ? "Movie presets" : "Photo presets") {
                         ForEach(store.availablePresets) { preset in
@@ -113,10 +119,12 @@ struct PresetsView: View {
                             }
                         }
                     }
+                    .listRowBackground(Color.card)
                 }
                 if !store.snapshot.isIdle { Text("You can apply presets in standby.").font(.footnote) }
                 if let message = store.message { Text(message).font(.subheadline).foregroundStyle(.deck) }
             }
+            .deckList()
             .navigationTitle("Presets").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .alert(item: $selected) { preset in

@@ -97,6 +97,11 @@ private actor TestBody: CameraLink {
     }
 
     static func main() async throws {
+        precondition(CameraMenu.allCases.allSatisfy { $0.path.hasPrefix("MENU → Network → ") })
+        precondition(CameraMenu.address.path == "MENU → Network → Wi-Fi → Display Wi-Fi Info.")
+        precondition(CameraMenu.credentials.path == "MENU → Network → Network Option → Access Authen. Info")
+        precondition(CameraError.login.localizedDescription.contains(CameraMenu.credentials.path))
+
         let packet = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         let real = try SonyProperty.decode(packet)
         precondition(real.count == 242 && real.canClaim && real.battery == 57)

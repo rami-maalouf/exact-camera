@@ -1,16 +1,34 @@
 import SwiftUI
 
 extension ShapeStyle where Self == Color {
-    static var deck: Color {
+    private static func adaptive(_ light: Int, _ dark: Int) -> Color {
         Color(uiColor: UIColor { traits in
-            traits.userInterfaceStyle == .dark
-                ? UIColor(red: 1, green: 0.69, blue: 0.26, alpha: 1)
-                : UIColor(red: 0.71, green: 0.29, blue: 0.035, alpha: 1)
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
         })
     }
 
-    static var backdrop: Color { Color(uiColor: .systemGroupedBackground) }
-    static var card: Color { Color(uiColor: .secondarySystemGroupedBackground) }
+    static var deck: Color { adaptive(0x006b76, 0x78eff8) }
+    static var backdrop: Color { adaptive(0xeff5f6, 0x080d0f) }
+    static var card: Color { adaptive(0xffffff, 0x10181b) }
+    static var detail: Color { adaptive(0x475e65, 0xa4b7bd) }
+    static var hairline: Color { adaptive(0xd7e4e6, 0x243135) }
+    static var controlFill: Color { adaptive(0xe8f2f3, 0x1e2c31) }
+    static var accentStart: Color { adaptive(0x006975, 0x78eff8) }
+    static var accentEnd: Color { adaptive(0x005561, 0x4fc6d1) }
+    static var buttonInk: Color { adaptive(0xffffff, 0x041416) }
+}
+
+extension View {
+    func deckPanel(radius: CGFloat = 20) -> some View {
+        background(.card, in: .rect(cornerRadius: radius))
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.hairline).allowsHitTesting(false) }
+    }
+
+    func deckList() -> some View {
+        scrollContentBackground(.hidden).background(.backdrop)
+    }
 }
 
 struct ConnectStyle: ButtonStyle {
@@ -19,10 +37,14 @@ struct ConnectStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .foregroundStyle(Color(red: 0.15, green: 0.09, blue: 0.02))
-            .background(Color(red: 1, green: 0.68, blue: 0.24), in: .rect(cornerRadius: 18))
-            .opacity(configuration.isPressed ? 0.72 : (enabled ? 1 : 0.52))
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .foregroundStyle(enabled ? Color.buttonInk : .detail)
+            .background {
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(enabled ? AnyShapeStyle(LinearGradient(colors: [.accentStart, .accentEnd], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(Color.controlFill))
+            }
+            .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 
@@ -75,6 +97,7 @@ struct AboutSection: View {
                 .navigationTitle("Licenses").navigationBarTitleDisplayMode(.inline)
             }
         }
+        .listRowBackground(Color.card)
     }
 
     private var version: String {

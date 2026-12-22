@@ -65,7 +65,7 @@ struct DeckView: View {
         .sheet(item: $sheet) { item in
             switch item {
             case .presets: PresetsView(store: store)
-            case .settings: MoreView(store: store)
+            case .settings: MoreView(store: store).modifier(DeckTheme())
             }
         }
         .alert(item: $verification) { request in
@@ -114,42 +114,48 @@ struct DeckView: View {
                 .foregroundStyle(.white).accessibilityLabel("Full screen preview")
             }
             .clipShape(.rect(cornerRadius: 20))
+            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.hairline).allowsHitTesting(false) }
     }
 
     private var header: some View {
         HStack(spacing: 9) {
-            Circle().fill(store.phase == .closing ? .orange : .green).frame(width: 9, height: 9)
-                .accessibilityHidden(true)
-            Text(store.phase == .closing ? "Disconnecting…" : store.identity?.model ?? "Camera")
-                .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(store.identity?.model ?? "Camera")
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                HStack(spacing: 6) {
+                    Circle().fill(store.phase == .closing ? Color.detail : .green).frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
+                    Text(store.phase == .closing ? "Disconnecting…" : store.connection)
+                        .font(.system(.caption, design: .monospaced, weight: .medium)).foregroundStyle(.detail)
+                }
+            }
             Spacer(minLength: 2)
             if let battery = store.snapshot.battery {
                 HStack(spacing: 4) {
                     Image(systemName: "battery.\(min(4, (battery + 12) / 25) * 25)percent")
                     Text("\(battery)%").monospacedDigit()
                 }
-                .font(.footnote.weight(.medium)).foregroundStyle(battery < 15 ? .red : Color.secondary)
+                .font(.footnote.weight(.medium)).foregroundStyle(battery < 15 ? .red : Color.detail)
                 .accessibilityElement(children: .ignore).accessibilityLabel("Camera battery \(battery) percent")
             }
             Button { sheet = .settings } label: {
                 Image(systemName: "slider.horizontal.3").font(.title3.weight(.medium)).frame(width: 44, height: 44)
             }
-            .foregroundStyle(.primary).accessibilityLabel("Camera settings")
+            .foregroundStyle(.deck).background(.card, in: .circle).accessibilityLabel("Camera settings")
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(.leading, 4).frame(minHeight: 46).disabled(!store.interactive)
+        .padding(.leading, 4).frame(minHeight: 55).disabled(!store.interactive)
     }
 
     private var commandBar: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
-                modeMenu
-                presets
+                modeMenu.fixedSize()
+                presets.fixedSize()
                 Spacer(minLength: 0)
-                record
+                record.fixedSize()
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(maxWidth: .infinity)
             VStack(spacing: 10) {
                 ViewThatFits(in: .horizontal) {
                     HStack { modeMenu; Spacer(); presets }
@@ -239,7 +245,7 @@ struct DeckView: View {
                         Text("Check Remote Shooting and the camera’s standby state.").font(.subheadline)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).padding().background(.card, in: .rect(cornerRadius: 18))
+                .frame(maxWidth: .infinity, alignment: .leading).padding().deckPanel()
             }
             VStack(spacing: 0) {
                 ForEach(Setting.sliders, id: \.self) { setting in
@@ -247,7 +253,7 @@ struct DeckView: View {
                     ExposureRow(store: store, setting: setting)
                 }
             }
-            .padding(.vertical, 6).background(.card, in: .rect(cornerRadius: 22))
+            .padding(.vertical, 6).deckPanel()
             if store.snapshot.hasControl { testButton }
         }
         .padding(.vertical, 2)
@@ -269,14 +275,14 @@ struct DeckView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(store.verifiedThisSession ? "Aperture verified" : "Check aperture control")
                         .font(.subheadline.weight(.semibold))
-                    Text(checkCaption).font(.footnote).foregroundStyle(.secondary)
+                    Text(checkCaption).font(.footnote).foregroundStyle(.detail)
                 }
                 Spacer()
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.detail)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
             .padding(.horizontal, 16).padding(.vertical, 13)
-            .background(.card, in: .rect(cornerRadius: 18))
+            .deckPanel(radius: 18)
         }
         .multilineTextAlignment(.leading).buttonStyle(.plain).disabled(!store.ready)
     }
