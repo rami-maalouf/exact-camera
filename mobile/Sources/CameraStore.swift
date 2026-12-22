@@ -302,10 +302,8 @@ import UIKit
         Task {
             do {
                 try await session.disconnect()
-                if backgrounded, let destination {
-                    resume = Resume(target: destination, identity: session.link.identity, claimed: false)
-                }
                 reset(keepResume: true)
+                resumeIfReady()
             } catch {
                 reset()
                 message = "Wi-Fi disconnected. Check the camera’s dial priority before continuing."
@@ -336,6 +334,11 @@ import UIKit
         if phase == .connecting || phase == .reconnecting {
             cancelConnection()
         } else if phase == .connected || phase == .closing {
+            // remember why we are disconnecting now. the phone can return
+            // before the body releases the dials, or leave during a manual close.
+            if phase == .connected, let destination, let identity {
+                resume = Resume(target: destination, identity: identity, claimed: false)
+            }
             if backgroundTask == .invalid {
                 backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Release camera") { [weak self] in
                     Task { @MainActor in self?.endBackgroundTask() }
@@ -353,7 +356,11 @@ import UIKit
 
     func foreground() {
         backgrounded = false
-        if let resume, phase == .welcome {
+        resumeIfReady()
+    }
+
+    private func resumeIfReady() {
+        if !backgrounded, phase == .welcome, let resume {
             open(resume.target, resuming: resume)
         }
     }
