@@ -5,4 +5,45 @@
 /node_modules/
 /app.contract.d.ts
 /.exact/
-/.env.local
+
+# local secrets and signing material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.keychain*
+*.local.xcconfig
+
+# private builds, sdk downloads and extracted libraries
+*.app/
+*.xcarchive/
+*.xcresult/
+*.dSYM/
+*.ipa
+*.zip
+*.dmg
+*.pkg
+*.dylib
+*.framework/
+*.xcframework/
+*.a
+DerivedData/
+xcuserdata/
+CameraRemoteSDK*/
+CrSDK/
+CrAdapter/
+alpha-sdk-api/
+
+# device captures and diagnostics
+Captures/
+*.log
+*.ips
+*.crash
+.DS_Store

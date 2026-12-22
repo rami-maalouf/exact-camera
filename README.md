@@ -4,6 +4,12 @@ Camera Deck is a remote for the Sony ZV-E10 II. Use it to set exposure before a 
 
 [Camera Deck for iPhone](mobile/README.md) controls the Sony directly over Wi-Fi. In a user-run test of version 1.0 (2), an iPhone 16 Pro showed **Aperture verified** on the ZV-E10 II. The private Mac build uses USB with Sony's Camera Remote SDK or macOS ImageCaptureCore. Its USB controls still need a physical camera test.
 
+## Build from source
+
+Start with the [native iPhone build](mobile/README.md#native-build) for Wi-Fi control. For the Mac demo, put [Exact](https://github.com/rami-maalouf/exact2) in a sibling directory named `exact2` or set `EXACT2` to its path. The optional [Sony USB helper](tools/sony/README.md) requires a separate SDK download. This is an independent project. Sony does not provide support for it.
+
+Keep SDK downloads, extracted files, signed apps and device logs in the ignored `.exact/` directory. Before sharing a bug report, remove camera credentials, network names, addresses, fingerprints and device identifiers. The sample sign-in in the [simulator instructions](mobile/README.md) only works with the local test camera.
+
 ## Connect the iPhone
 
 For the IP address, open **MENU → Network → Wi-Fi → Display Wi-Fi Info.** on the Sony. For the fingerprint, user and camera password, open **MENU → Network → Network Option → Access Authen. Info**. Camera Deck shows these paths in setup and under **Connection help (?)**.
