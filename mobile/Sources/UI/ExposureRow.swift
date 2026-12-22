@@ -63,24 +63,24 @@ struct ExposureRow: View {
         default: "slider.horizontal.3"
         }
         return Label(setting.title, systemImage: icon)
-            .font(.subheadline.weight(.semibold)).foregroundStyle(.detail)
+            .font(.subheadline.weight(.medium)).foregroundStyle(.primary)
             .fixedSize(horizontal: true, vertical: false)
     }
 
     @ViewBuilder private var lock: some View {
         if store.snapshot.hasControl {
             Label(store.snapshot.lockMessage(for: setting), systemImage: "lock.fill")
-                .font(.caption).foregroundStyle(.detail).labelStyle(.titleAndIcon)
+                .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            Image(systemName: "lock.fill").font(.caption).foregroundStyle(.detail)
+            Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
                 .accessibilityLabel("Camera has control")
         }
     }
 
     private func readout(_ stop: Stop?) -> some View {
         Text(stop?.label ?? "N/A")
-            .font(.system(.title3, design: .monospaced).weight(.semibold))
+            .font(.system(.title3, design: .default).weight(.semibold))
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .monospacedDigit().lineLimit(1)
             .foregroundStyle(store.pending[setting] != nil ? Color.deck : Color.primary)
@@ -103,11 +103,11 @@ struct ExposureRow: View {
                     store.adjust(.iso, to: Setting.autoISO)
                 }
             }
-            .buttonStyle(SmallActionStyle())
+            .buttonStyle(.bordered).controlSize(.small)
             .accessibilityLabel(auto ? "Use manual ISO" : "Use Auto ISO")
         } else if setting == .compensation && selected.value != 0 && control.stops.contains(where: { $0.value == 0 }) {
             Button("Reset") { store.adjust(.compensation, to: 0) }
-                .buttonStyle(SmallActionStyle()).accessibilityLabel("Reset brightness")
+                .buttonStyle(.bordered).controlSize(.small).accessibilityLabel("Reset brightness")
         }
     }
 
@@ -117,10 +117,9 @@ struct ExposureRow: View {
             Image(systemName: amount > 0 ? "plus" : "minus")
                 .font(.body.weight(.semibold)).frame(width: 30, height: 30)
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .foregroundStyle(.deck).background(.controlFill, in: .circle)
                 .frame(width: 44, height: 44).contentShape(.rect)
         }
-        .buttonStyle(.plain).disabled(adjacent == nil)
+        .buttonStyle(.borderless).disabled(adjacent == nil)
         .accessibilityLabel((amount > 0 ? "Increase " : "Decrease ") + setting.title.lowercased())
         .accessibilityValue(selected.label)
     }
@@ -154,15 +153,5 @@ struct ExposureRow: View {
         tick += 1
         if setting == .iso && stop.value != Setting.autoISO { previousManual = stop.value }
         store.adjust(setting, to: stop.value)
-    }
-}
-
-private struct SmallActionStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.caption.weight(.semibold)).fixedSize()
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .foregroundStyle(.deck)
-            .background(.deck.opacity(configuration.isPressed ? 0.25 : 0.1), in: .capsule)
-            .contentShape(.rect.inset(by: -5))
     }
 }

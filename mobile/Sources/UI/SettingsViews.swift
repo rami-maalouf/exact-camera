@@ -23,7 +23,6 @@ struct MoreView: View {
                         }
                     }
                 }
-                .listRowBackground(Color.card)
                 Section("Camera") {
                     LabeledContent("Model", value: store.identity?.model ?? "")
                     if let firmware = store.identity?.firmware, !firmware.isEmpty {
@@ -32,7 +31,7 @@ struct MoreView: View {
                     LabeledContent("Connection", value: store.connection)
                     LabeledContent("Dial control", value: store.snapshot.hasControl ? "iPhone" : "Camera")
                     if store.snapshot.recording == 1 {
-                        Label("Recording is active. Disconnecting won’t send Stop. Check the camera before leaving.", systemImage: "record.circle")
+                        Label("Recording continues after disconnecting.", systemImage: "record.circle")
                             .font(.subheadline).foregroundStyle(.deck)
                     }
                     Button("Disconnect Camera", role: .destructive) {
@@ -41,14 +40,12 @@ struct MoreView: View {
                     }
                     .disabled(!store.ready)
                 }
-                .listRowBackground(Color.card)
                 if let check = store.check {
-                    Section("Latest check") { CheckDetails(check: check) }.listRowBackground(Color.card)
+                    Section("Latest check") { CheckDetails(check: check) }
                 }
                 AppearanceSection()
                 AboutSection()
             }
-            .deckList()
             .navigationTitle("Camera settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
@@ -87,18 +84,16 @@ struct PresetsView: View {
                 } header: {
                     Text("Current settings")
                 }
-                .listRowBackground(Color.card)
                 Section {
-                    TextField("Name, e.g. Livestream", text: $name)
+                    TextField("Preset name", text: $name)
                         .focused($editing).submitLabel(.done).onSubmit(save)
                         .onChange(of: name) { _, value in name = String(value.prefix(40)) }
                     Button("Save current settings", action: save).disabled(!canSave)
                 } header: {
                     Text("New preset")
                 } footer: {
-                    Text("Presets stay on this iPhone. Focus, frame rate and stabilization stay unchanged.")
+                    Text("Saves exposure and white balance on this iPhone.")
                 }
-                .listRowBackground(Color.card)
                 if !store.availablePresets.isEmpty {
                     Section(store.snapshot.movieMode ? "Movie presets" : "Photo presets") {
                         ForEach(store.availablePresets) { preset in
@@ -119,12 +114,10 @@ struct PresetsView: View {
                             }
                         }
                     }
-                    .listRowBackground(Color.card)
                 }
                 if !store.snapshot.isIdle { Text("You can apply presets in standby.").font(.footnote) }
                 if let message = store.message { Text(message).font(.subheadline).foregroundStyle(.deck) }
             }
-            .deckList()
             .navigationTitle("Presets").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .alert(item: $selected) { preset in

@@ -28,7 +28,7 @@ struct OptionsView: View {
             Form {
                 Section {
                     if !direct {
-                        CameraLocation(menu: .address, caption: "Enter the IP address shown here. Keep your iPhone on the same Wi-Fi.")
+                        CameraPath(.address)
                     }
                     TextField("Camera IP address", text: $host)
                         .keyboardType(.numbersAndPunctuation).autocorrectionDisabled()
@@ -36,23 +36,19 @@ struct OptionsView: View {
                         .focused($focused, equals: .host).submitLabel(.done)
                         .onSubmit { focused = nil }
                     if direct { Toggle("Use access authentication", isOn: $authenticated) }
-                } header: {
-                    Text(direct ? "Camera Wi-Fi" : "Camera IP address")
                 } footer: {
                     if !host.isEmpty && address == nil && focused != .host {
-                        Text("Use four numbers separated by dots, such as 192.168.1.40.").foregroundStyle(.deck)
+                        Text("Enter an IP address like 192.168.1.40.").foregroundStyle(.deck)
                     } else if direct {
-                        Text("On your iPhone, open Settings → Wi-Fi → ⓘ beside the Sony network → Router. Enter that address above.")
+                        Text("Settings → Wi-Fi → ⓘ beside the Sony network → Router")
                     }
                 }
-                .listRowBackground(Color.card)
                 .disabled(checking)
                 if needsLogin { fingerprint }
                 if let failure {
                     Section { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.deck) }
                 }
             }
-            .deckList()
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) { if !needsLogin { connectButton } }
             .navigationTitle(direct ? "Connection options" : "Set Up Home Wi-Fi").navigationBarTitleDisplayMode(.inline)
@@ -65,17 +61,13 @@ struct OptionsView: View {
     }
 
     private var connectButton: some View {
-        Button { connect() } label: { Label("Connect Camera", systemImage: "wifi") }
-            .buttonStyle(ConnectStyle())
-            .disabled(!complete)
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(.backdrop)
+        ConnectButton(action: connect).disabled(!complete)
     }
 
     private var fingerprint: some View {
         Section {
-            CameraLocation(menu: .credentials, caption: "Compare the entire fingerprint. Continue only if it matches the one on your Sony.")
             if let pin {
+                CameraPath(.credentials)
                 // allow line breaks without inserting hyphens into the fingerprint.
                 Text(verbatim: pin.map(String.init).joined(separator: "\u{200B}"))
                     .font(.system(.subheadline, design: .monospaced))
@@ -93,16 +85,15 @@ struct OptionsView: View {
             } else {
                 Button("Read camera fingerprint") { readKey() }.disabled(address == nil)
             }
-        } header: {
-            Text("Verify camera")
+        } footer: {
+            if pin != nil { Text("Confirm only if the entire fingerprint matches your Sony.") }
         }
-        .listRowBackground(Color.card)
     }
 
     private var signIn: some View {
         Form {
             Section {
-                CameraLocation(menu: .credentials, caption: "Use the camera user and password shown here. Your Wi-Fi password is separate.")
+                CameraPath(.credentials)
                 TextField("User", text: $user).textContentType(.username)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .focused($focused, equals: .user).submitLabel(.next)
@@ -111,22 +102,17 @@ struct OptionsView: View {
                     .focused($focused, equals: .password).submitLabel(.done)
                     .onSubmit { focused = nil }
             } footer: {
-                if direct { Text("Your sign-in is used for this session only.") }
+                if direct { Text("Sign-in lasts for this session.") }
             }
-            .listRowBackground(Color.card)
             if !direct {
                 Section {
                     Toggle("Remember this camera", isOn: $remember)
                     if remember { Toggle("Connect on open", isOn: $automatic) }
                 } footer: {
-                    Text(remember
-                         ? "Camera Deck saves the verified sign-in in this iPhone’s Keychain. It only connects while open."
-                         : "Your sign-in is used for this session only.")
+                    if remember { Text("Saves to this iPhone’s Keychain after connecting.") }
                 }
-                .listRowBackground(Color.card)
             }
         }
-        .deckList()
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { connectButton }
         .navigationTitle("Camera Sign-In")
@@ -190,11 +176,10 @@ struct SavedCameraView: View {
                             set: { store.setAutomatic($0) }
                         ))
                     } footer: {
-                        Text("When you launch Camera Deck on the same network, it tries the saved camera once. Disconnect or Cancel keeps it idle until you connect or relaunch.")
+                        Text("Connects once per launch on the same Wi-Fi.")
                     }
-                    .listRowBackground(Color.card)
                     Section {
-                        CameraLocation(menu: .address, caption: "If your router assigned a new IP address, enter it below.")
+                        CameraPath(.address)
                         TextField("New IP address", text: $host)
                             .keyboardType(.numbersAndPunctuation).autocorrectionDisabled()
                             .submitLabel(.done)
@@ -204,21 +189,12 @@ struct SavedCameraView: View {
                             dismiss()
                         }
                         .disabled(address == nil || address == camera.address)
-                    } header: {
-                        Text("Update address")
-                    } footer: {
-                        Text("Camera Deck saves the new address only after verifying the same camera.")
                     }
-                    .listRowBackground(Color.card)
                 }
                 Section {
                     Button("Forget Camera", role: .destructive) { confirming = true }
-                } footer: {
-                    Text("Use this if you changed the camera’s sign-in or want to set up another camera.")
                 }
-                .listRowBackground(Color.card)
             }
-            .deckList()
             .navigationTitle("Manage Camera").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .confirmationDialog("Remove this camera’s address and sign-in from this iPhone? Your presets and latest check will stay.",

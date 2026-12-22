@@ -19,21 +19,19 @@ struct DeckView: View {
     }
 
     var body: some View {
-        GeometryReader { area in
-            if area.size.width > area.size.height && area.size.width >= 630 && !size.isAccessibilitySize {
-                HStack(spacing: 16) {
-                    VStack(spacing: 6) {
-                        header
-                        picture
-                        commandBar
+        NavigationStack {
+            GeometryReader { area in
+                if area.size.width > area.size.height && area.size.width >= 630 && !size.isAccessibilitySize {
+                    HStack(spacing: 16) {
+                        VStack(spacing: 6) {
+                            picture
+                            commandBar
+                        }
+                        ScrollView { settings }
+                            .frame(width: min(350, area.size.width * 0.45))
                     }
-                    ScrollView { settings }
-                        .frame(width: min(350, area.size.width * 0.45))
-                }
-                .padding(.horizontal, 12)
-            } else {
-                VStack(spacing: 4) {
-                    header.padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
+                } else {
                     ScrollView {
                         VStack(spacing: 12) {
                             picture.frame(height: min((area.size.width - 28) * 0.65, area.size.height * 0.32))
@@ -45,12 +43,27 @@ struct DeckView: View {
                     .scrollBounceBehavior(.basedOnSize)
                 }
             }
+            .navigationTitle(store.phase == .closing ? "Disconnecting…" : store.identity?.model ?? "Camera")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let battery = store.snapshot.battery {
+                    if #available(iOS 26, *) {
+                        ToolbarItem(placement: .topBarLeading) { batteryLevel(battery) }
+                            .sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .topBarLeading) { batteryLevel(battery) }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Camera settings", systemImage: "slider.horizontal.3") { sheet = .settings }
+                        .disabled(!store.interactive)
+                }
+            }
         }
-        .background(.backdrop)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let message = store.message {
                 DeckNotice(text: message, symbol: "info.circle") { store.message = nil }
-                    .padding(.horizontal, 14).padding(.vertical, 8).background(.backdrop)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
             }
         }
         .overlay {
@@ -71,7 +84,7 @@ struct DeckView: View {
         .alert(item: $verification) { request in
             Alert(
                 title: Text("Check aperture control?"),
-                message: Text("Camera Deck will move the lens from \(request.start.label) to \(request.next.label) and back. Keep the camera idle and connected until both changes are confirmed."),
+                message: Text("The lens will move from \(request.start.label) to \(request.next.label) and back. Keep the camera idle and connected."),
                 primaryButton: .default(Text("Run Check")) { store.verify((request.start, request.next)) },
                 secondaryButton: .cancel())
         }
@@ -83,14 +96,24 @@ struct DeckView: View {
                     recordingBadge
                     Spacer()
                     Button { fullScreen = false } label: {
-                        Image(systemName: "xmark").font(.headline).frame(width: 46, height: 46)
-                            .background(.black.opacity(0.7), in: .circle)
+                        Image(systemName: "xmark").font(.headline)
                     }
-                    .foregroundStyle(.white).accessibilityLabel("Exit full screen")
+                    .buttonBorderShape(.circle).controlSize(.large).cameraButton()
+                    .tint(.white).environment(\.colorScheme, .dark).accessibilityLabel("Exit full screen")
                 }
                 .padding()
             }
         }
+    }
+
+    private func batteryLevel(_ percent: Int) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "battery.\(min(4, (percent + 12) / 25) * 25)percent")
+            Text("\(percent)%").monospacedDigit()
+        }
+        .font(.footnote.weight(.medium)).foregroundStyle(percent < 15 ? Color.red : .primary)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge).fixedSize()
+        .accessibilityElement(children: .ignore).accessibilityLabel("Camera battery \(percent) percent")
     }
 
     @ViewBuilder private var recordingBadge: some View {
@@ -108,44 +131,12 @@ struct DeckView: View {
             .overlay(alignment: .bottomTrailing) {
                 Button { fullScreen = true } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").font(.subheadline.bold())
-                        .frame(width: 38, height: 38).background(.black.opacity(0.55), in: .circle).padding(6)
                 }
+                .buttonBorderShape(.circle).controlSize(.large).cameraButton().padding(8)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .foregroundStyle(.white).accessibilityLabel("Full screen preview")
+                .tint(.white).environment(\.colorScheme, .dark).accessibilityLabel("Full screen preview")
             }
             .clipShape(.rect(cornerRadius: 20))
-            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.hairline).allowsHitTesting(false) }
-    }
-
-    private var header: some View {
-        HStack(spacing: 9) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(store.identity?.model ?? "Camera")
-                    .font(.system(.headline, design: .rounded, weight: .bold))
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                HStack(spacing: 6) {
-                    Circle().fill(store.phase == .closing ? Color.detail : .green).frame(width: 7, height: 7)
-                        .accessibilityHidden(true)
-                    Text(store.phase == .closing ? "Disconnecting…" : store.connection)
-                        .font(.system(.caption, design: .monospaced, weight: .medium)).foregroundStyle(.detail)
-                }
-            }
-            Spacer(minLength: 2)
-            if let battery = store.snapshot.battery {
-                HStack(spacing: 4) {
-                    Image(systemName: "battery.\(min(4, (battery + 12) / 25) * 25)percent")
-                    Text("\(battery)%").monospacedDigit()
-                }
-                .font(.footnote.weight(.medium)).foregroundStyle(battery < 15 ? .red : Color.detail)
-                .accessibilityElement(children: .ignore).accessibilityLabel("Camera battery \(battery) percent")
-            }
-            Button { sheet = .settings } label: {
-                Image(systemName: "slider.horizontal.3").font(.title3.weight(.medium)).frame(width: 44, height: 44)
-            }
-            .foregroundStyle(.deck).background(.card, in: .circle).accessibilityLabel("Camera settings")
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(.leading, 4).frame(minHeight: 55).disabled(!store.interactive)
     }
 
     private var commandBar: some View {
@@ -153,6 +144,12 @@ struct DeckView: View {
             HStack(spacing: 6) {
                 modeMenu.fixedSize()
                 presets.fixedSize()
+                Spacer(minLength: 0)
+                record.fixedSize()
+            }
+            HStack(spacing: 6) {
+                modeMenu.fixedSize()
+                presets.labelStyle(.iconOnly).fixedSize()
                 Spacer(minLength: 0)
                 record.fixedSize()
             }
@@ -165,7 +162,8 @@ struct DeckView: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .buttonStyle(.plain)
+        .controlSize(.large)
+        .cameraButton()
     }
 
     @ViewBuilder private var modeMenu: some View {
@@ -185,8 +183,7 @@ struct DeckView: View {
                     Text(store.value(mode).label).font(.headline.bold())
                     Image(systemName: mode.editable ? "chevron.down" : "lock.fill").font(.caption.weight(.bold))
                 }
-                .frame(minWidth: 44, minHeight: 44).padding(.horizontal, 10)
-                .foregroundStyle(.deck).background(.deck.opacity(0.13), in: .capsule)
+                .foregroundStyle(.deck)
             }
             .disabled(!store.ready || !mode.editable || !store.snapshot.hasControl)
             .accessibilityLabel("Exposure mode")
@@ -202,8 +199,7 @@ struct DeckView: View {
     private var presets: some View {
         Button { sheet = .presets } label: {
             Label("Presets", systemImage: "square.stack")
-                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                .padding(.horizontal, 12).background(.card, in: .capsule)
+                .font(.subheadline.weight(.medium))
         }
         .disabled(!store.ready || !store.snapshot.hasControl)
     }
@@ -220,7 +216,6 @@ struct DeckView: View {
                     }
                     Text(recording ? "Stop" : "Record").font(.subheadline.bold())
                 }
-                .frame(minHeight: 44).padding(.horizontal, 14).background(.card, in: .capsule)
             }
             .disabled(!store.ready || !identity.canRecord(start: !recording, in: store.snapshot))
             .accessibilityLabel(recording ? "Stop recording" : "Start recording")
@@ -233,19 +228,18 @@ struct DeckView: View {
         VStack(spacing: 12) {
             if !store.snapshot.hasControl {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("The camera has control").font(.headline)
                     if store.snapshot.canClaim {
                         Button { store.claim() } label: {
                             Text("Enable remote controls").frame(minHeight: 44).contentShape(.rect)
                         }
                         .disabled(!store.ready)
                     } else if store.snapshot.recording == 1 {
-                        Text("Recording is in progress. The dials stay on the camera until standby.").font(.subheadline)
+                        Text("Dials locked while recording.").font(.subheadline)
                     } else {
                         Text("Check Remote Shooting and the camera’s standby state.").font(.subheadline)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).padding().deckPanel()
+                .frame(maxWidth: .infinity, alignment: .leading).padding()
             }
             VStack(spacing: 0) {
                 ForEach(Setting.sliders, id: \.self) { setting in
@@ -253,7 +247,7 @@ struct DeckView: View {
                     ExposureRow(store: store, setting: setting)
                 }
             }
-            .padding(.vertical, 6).deckPanel()
+            .padding(.vertical, 6)
             if store.snapshot.hasControl { testButton }
         }
         .padding(.vertical, 2)
@@ -268,34 +262,11 @@ struct DeckView: View {
                     : CameraError.checkRecording.localizedDescription
             }
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: store.verifiedThisSession ? "checkmark.circle.fill" : "camera.aperture")
-                    .foregroundStyle(store.verifiedThisSession ? Color.green : .deck).font(.title2)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(store.verifiedThisSession ? "Aperture verified" : "Check aperture control")
-                        .font(.subheadline.weight(.semibold))
-                    Text(checkCaption).font(.footnote).foregroundStyle(.detail)
-                }
-                Spacer()
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.detail)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 13)
-            .deckPanel(radius: 18)
+            Label(store.verifiedThisSession ? "Aperture verified" : "Check aperture control",
+                  systemImage: store.verifiedThisSession ? "checkmark.circle.fill" : "camera.aperture")
+                .font(.subheadline)
         }
-        .multilineTextAlignment(.leading).buttonStyle(.plain).disabled(!store.ready)
-    }
-
-    private var checkCaption: String {
-        if store.verifiedThisSession, let check = store.check {
-            return "\(check.original.label) → \(check.target.label) → \(check.original.label)"
-        }
-        if let progress = store.progress { return progress }
-        if !store.pending.isEmpty { return "Waiting for the camera" }
-        if let (start, next) = store.testStops { return "\(start.label) → \(next.label) → \(start.label)" }
-        if !store.snapshot.isIdle { return "Wait for standby" }
-        return "Use A or M and an adjustable lens"
+        .disabled(!store.ready)
     }
 }
 

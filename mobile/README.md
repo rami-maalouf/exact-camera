@@ -4,6 +4,8 @@
 
 Frame a shot with the live preview, then use the sliders to adjust aperture, shutter speed, ISO and brightness. Tap plus or minus to move one supported step. Save a preset for a recurring shoot. The Sony determines which controls are available in each mode. Recording starts only when you tap **Record**.
 
+Tap any numbered step for the full Sony menu path. The IP address, fingerprint and sign-in screens show the paths automatically. Tap your saved camera under **Home Wi-Fi** to open **Manage Camera**.
+
 The app opens in **Night**. Change to **Light** or follow **System** under **Connection help (?) → Appearance** or **Camera settings → Appearance**. To find the Sony menus again, open **Connection help (?) → Find it on your Sony**.
 
 ## Direct camera control
@@ -38,7 +40,7 @@ A dummy battery supplies power through the battery compartment. A switched outle
 1. Put the ZV-E10 II in Movie, select A or M and attach a lens with adjustable aperture. Stop recording and close other camera remotes, including Creators’ App. Keep HDMI connected if you want to see the changes on your capture card.
 2. In **MENU > Network > Wi-Fi**, turn **Wi-Fi Connect** off for a direct session. Under **MENU → Network → Cnct./Remote Sht. → Remote Shoot Function**, turn **Remote Shooting** on. Choose **MENU → Network → Cnct./Remote Sht. → Remote Shoot Function → Wi-Fi Direct Info. → OK** and keep the name and password on the camera display.
 3. In **iPhone Settings > Wi-Fi**, join that network using the displayed password. Stay connected even if iOS reports no internet. Open Camera Deck, tap **Connect Camera** and allow **Local Network**. The app uses the Wi-Fi gateway. If detection fails, open **Connection options** and enter the **Router** address from iOS Wi-Fi details.
-4. Compare the live image, camera model, battery and current exposure to the physical camera. Tap **Check aperture control > Run Check**. Keep the camera idle and connected. The green check requires two camera readbacks. If interrupted, check the original aperture shown on the phone and restore it manually if necessary. The latest result stays available in **Camera settings** or in **Connection help** on the welcome screen.
+4. Compare the live image, camera model, battery and current exposure to the physical camera. Tap **Check aperture control > Run Check**. Keep the camera idle and connected. The check requires two camera readbacks. If interrupted, check the original aperture shown on the phone and restore it manually if necessary. The latest result stays available in **Camera settings** or in **Connection help** on the welcome screen.
 5. Use the sliders, plus/minus buttons and mode picker. **Camera settings** includes white balance, focus mode, frame rate and stabilization when offered by the camera. **Presets** saves the active exposure values and white balance. A preset stops on the first unsupported change. Earlier changes can remain applied.
 6. Use **Camera settings > Disconnect Camera** before leaving the network. During standby the app requests dial priority when the body offers it and releases its own claim on a normal disconnect. If the connection is lost, check the camera's dial priority and recording status. The app never replays a pending change after a reconnect.
 

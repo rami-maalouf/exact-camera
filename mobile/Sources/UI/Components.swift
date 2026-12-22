@@ -10,41 +10,39 @@ extension ShapeStyle where Self == Color {
     }
 
     static var deck: Color { adaptive(0x006b76, 0x78eff8) }
-    static var backdrop: Color { adaptive(0xeff5f6, 0x080d0f) }
-    static var card: Color { adaptive(0xffffff, 0x10181b) }
-    static var detail: Color { adaptive(0x475e65, 0xa4b7bd) }
-    static var hairline: Color { adaptive(0xd7e4e6, 0x243135) }
-    static var controlFill: Color { adaptive(0xe8f2f3, 0x1e2c31) }
-    static var accentStart: Color { adaptive(0x006975, 0x78eff8) }
-    static var accentEnd: Color { adaptive(0x005561, 0x4fc6d1) }
-    static var buttonInk: Color { adaptive(0xffffff, 0x041416) }
 }
 
 extension View {
-    func deckPanel(radius: CGFloat = 20) -> some View {
-        background(.card, in: .rect(cornerRadius: radius))
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.hairline).allowsHitTesting(false) }
+    @ViewBuilder func cameraButton() -> some View {
+        if #available(iOS 26, *) {
+            buttonStyle(.glass)
+        } else {
+            buttonStyle(.bordered)
+        }
     }
 
-    func deckList() -> some View {
-        scrollContentBackground(.hidden).background(.backdrop)
+    @ViewBuilder func connectStyle() -> some View {
+        if #available(iOS 26, *) {
+            buttonStyle(.glassProminent).controlSize(.large)
+        } else {
+            buttonStyle(.borderedProminent).controlSize(.large)
+        }
     }
 }
 
-struct ConnectStyle: ButtonStyle {
+struct ConnectButton: View {
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+    var title = "Connect Camera"
+    let action: () -> Void
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.headline)
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .foregroundStyle(enabled ? Color.buttonInk : .detail)
-            .background {
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(enabled ? AnyShapeStyle(LinearGradient(colors: [.accentStart, .accentEnd], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(Color.controlFill))
-            }
-            .opacity(configuration.isPressed ? 0.75 : 1)
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.headline).frame(maxWidth: .infinity)
+                .foregroundStyle(enabled ? (scheme == .dark ? Color.black : .white) : .secondary)
+        }
+        .connectStyle()
+        .padding(.horizontal, 20).padding(.vertical, 8)
     }
 }
 
@@ -65,8 +63,7 @@ struct DeckNotice: View {
             .accessibilityLabel("Dismiss message")
         }
         .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 8)
-        .background(.card, in: .rect(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.deck.opacity(0.4), lineWidth: 1))
+        .background(.regularMaterial, in: .rect(cornerRadius: 18))
         .onAppear { AccessibilityNotification.Announcement(text).post() }
     }
 }
@@ -97,7 +94,6 @@ struct AboutSection: View {
                 .navigationTitle("Licenses").navigationBarTitleDisplayMode(.inline)
             }
         }
-        .listRowBackground(Color.card)
     }
 
     private var version: String {
