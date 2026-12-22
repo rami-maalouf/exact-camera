@@ -239,6 +239,8 @@ import UIKit
                     let recovery: String
                     if case .check = action, let check, !check.passed {
                         recovery = " " + check.result
+                    } else if case .record(false) = action {
+                        recovery = " Check the Sony’s recording indicator. Use its REC button if needed."
                     } else { recovery = "" }
                     message = error.localizedDescription + recovery
                     if phase == .connected { try? await session.refresh() }

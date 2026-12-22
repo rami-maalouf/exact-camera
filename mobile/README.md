@@ -25,6 +25,12 @@ For aperture, use A or M. For shutter speed, use S or M. In M, try **Auto** besi
 
 If you switch apps, Camera Deck releases its session and tries to reconnect to the same body when you return. **Disconnect Camera** ends the session until you ask to connect again. A missing preview can be retried independently of the controls.
 
+### Recording
+
+The ZV-E10 II uses separate start and stop requests in this build. Each tap checks the current state, sends one request, then waits for a camera readback. The red **REC** badge follows the camera’s reported state in both viewfinder sizes. After a reconnect during a take, **Stop** stays available when the camera offers this command. Exposure controls can remain locked until standby.
+
+Disconnecting never sends a stop request. If the link drops, verify recording on the camera itself. Before using remote recording for a shoot, make a short test clip and confirm that the camera starts, keeps recording, stops and saves the clip. The aperture check does not test recording or create media.
+
 ### When the camera asks for access authentication
 
 Leave authentication enabled. Choose **Connection options** and turn on **Use access authentication**. For both devices on the same router choose **Shared Wi-Fi**, then enter the camera's address from **Network > Wi-Fi > Display Wi-Fi Info.**

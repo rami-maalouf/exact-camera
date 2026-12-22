@@ -59,10 +59,15 @@ struct ExposureRow: View {
             .fixedSize(horizontal: true, vertical: false)
     }
 
-    private var lock: some View {
-        Label(store.snapshot.lockMessage(for: setting), systemImage: "lock.fill")
-            .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
-            .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var lock: some View {
+        if store.snapshot.hasControl {
+            Label(store.snapshot.lockMessage(for: setting), systemImage: "lock.fill")
+                .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
+                .accessibilityLabel("Camera has control")
+        }
     }
 
     private func readout(_ stop: Stop?) -> some View {

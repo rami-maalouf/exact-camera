@@ -77,8 +77,8 @@ struct WireLink: CameraLink {
         }
     }
 
-    func movie() async throws {
-        try await Self.commands.run { _ = try deck_movie(handle).unpack() }
+    func movie(start: Bool) async throws {
+        try await Self.commands.run { _ = try deck_movie(handle, start ? 1 : 0).unpack() }
     }
 
     func frame() async throws -> Data {

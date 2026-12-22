@@ -30,6 +30,10 @@ struct MoreView: View {
                     }
                     LabeledContent("Connection", value: store.connection)
                     LabeledContent("Dial control", value: store.snapshot.hasControl ? "iPhone" : "Camera")
+                    if store.snapshot.recording == 1 {
+                        Label("Recording is active. Disconnecting won’t send Stop. Check the camera before leaving.", systemImage: "record.circle")
+                            .font(.subheadline).foregroundStyle(.deck)
+                    }
                     Button("Disconnect Camera", role: .destructive) {
                         dismiss()
                         store.disconnect()

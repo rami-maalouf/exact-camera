@@ -80,11 +80,17 @@ func TestDirect(t *testing.T) {
 	if err := c.write(0xd222, []byte{1, 0}); !errors.Is(err, errUnavailable) {
 		t.Fatal("unrelated write accepted")
 	}
-	if err := c.movie(); !errors.Is(err, errUnavailable) {
+	if err := c.movie(true); !errors.Is(err, errUnavailable) {
 		t.Fatal("missing movie support")
 	}
 	c.info.Movie = true
-	if err := c.movie(); err != nil {
+	if err := c.movie(true); err != nil {
+		t.Fatal(err)
+	}
+	if calls := s.Controls(); len(calls) != 1 || calls[0].Value != 2 {
+		t.Fatal("starting a movie must not also stop it", calls)
+	}
+	if err := c.movie(false); err != nil {
 		t.Fatal(err)
 	}
 	calls := s.Controls()
@@ -97,6 +103,18 @@ func TestDirect(t *testing.T) {
 	s.DropConnections()
 	if _, err := c.read(); err == nil {
 		t.Fatal("stale success after disconnect")
+	}
+}
+
+func TestMovieToggle(t *testing.T) {
+	s := serve(t, ptpiptest.Options{A6700: true, Model: "ILCE-6700"})
+	c := body(t, s.Addr(), nil)
+	c.info.Movie = true
+	if err := c.movie(true); err != nil {
+		t.Fatal(err)
+	}
+	if calls := s.Controls(); len(calls) != 2 || calls[0].Value != 2 || calls[1].Value != 1 {
+		t.Fatal("expected a button press and release on the toggle body", calls)
 	}
 }
 

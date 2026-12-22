@@ -10,10 +10,10 @@ private struct Change: Equatable, Sendable {
 }
 
 private actor TestBody: CameraLink {
-    let identity = CameraIdentity(model: "Test body", firmware: "1.02", movie: true, peer: "private")
+    let identity = CameraIdentity(model: "Test body", firmware: "1.02", movie: true, separateMovieStop: true, peer: "private")
     var values: Snapshot = [:]
     var writes: [Change] = []
-    var toggles = 0
+    var movieActions: [Bool] = []
     var closed = false
     var ignoreNext = false
     var changeThenThrow = false
@@ -76,9 +76,9 @@ private actor TestBody: CameraLink {
         put(code, value)
         if changeThenThrow { changeThenThrow = false; throw CameraError.unconfirmed }
     }
-    func movie() async throws {
-        toggles += 1
-        put(0xd21d, values[0xd21d]!.current == 0 ? 1 : 0)
+    func movie(start: Bool) async throws {
+        movieActions.append(start)
+        put(0xd21d, start ? 1 : 0)
     }
     func frame() async throws -> Data { throw CameraError.preview }
     func close() async { closed = true }
@@ -258,8 +258,20 @@ private actor TestBody: CameraLink {
         await expect(.recording) { try await s.record(start: true) }
         try await s.record(start: false)
         await expect(.recording) { try await s.record(start: false) }
-        let count = await link.toggles
-        precondition(count == 2 && s.snapshot.isIdle)
-        print("pass: movie start and stop with fresh state checks and no double toggle")
+        let actions = await link.movieActions
+        precondition(actions == [true, false] && s.snapshot.isIdle)
+        let rejoined = TestBody(priority: 0)
+        await rejoined.put(0xd21d, 1)
+        let resumed = CameraSession(link: rejoined)
+        try await resumed.refresh()
+        let toggle = CameraIdentity(model: "Other", firmware: "1.0", movie: true, separateMovieStop: false, peer: "private")
+        precondition(!toggle.canRecord(start: false, in: resumed.snapshot))
+        try await resumed.record(start: false)
+        await expect(.recording) { try await resumed.record(start: false) }
+        await expect(.recording) { try await resumed.record(start: true) }
+        let rejoinActions = await rejoined.movieActions
+        precondition(rejoinActions == [false] && resumed.snapshot.isIdle)
+        await expectWrites(rejoined, [])
+        print("pass: confirmed movie start and stop, no duplicate commands, dedicated stop after reconnect")
     }
 }

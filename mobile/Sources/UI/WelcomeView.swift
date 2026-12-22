@@ -128,7 +128,7 @@ private struct HelpView: View {
                 }
                 Section("During a shoot") {
                     Text("To verify control, select A or M with the camera idle. Tap Check aperture control, then Run Check. The phone reads back one change and the return to your starting aperture.")
-                    Text("In standby, Camera Deck requests control of the dials. Disconnect before changing networks so it can return control. Recording on the camera continues if the phone disconnects.")
+                    Text("In standby, Camera Deck requests control of the dials. Disconnect before changing networks so it can return control. Disconnecting never sends Stop. Always check recording on the Sony.")
                     Text("HDMI can stay connected to a capture card. Camera Deck sends commands directly over Wi-Fi.")
                 }
                 if let check = store.check { Section("Latest check") { CheckDetails(check: check) } }

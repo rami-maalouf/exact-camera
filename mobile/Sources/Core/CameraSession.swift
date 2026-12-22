@@ -142,10 +142,10 @@ struct PresetFailure: LocalizedError {
 
     func record(start: Bool) async throws {
         try await refresh()
-        guard link.identity.movie, snapshot.hasControl, snapshot.recording == (start ? 0 : 1) else {
+        guard link.identity.canRecord(start: start, in: snapshot) else {
             throw CameraError.recording
         }
-        try await link.movie()
+        try await link.movie(start: start)
         try await confirm(Snapshot.recordingCode, value: start ? 1 : 0, limit: .seconds(3))
     }
 

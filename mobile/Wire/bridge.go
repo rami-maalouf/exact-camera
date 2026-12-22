@@ -90,9 +90,12 @@ func deck_write(id C.uint64_t, code C.uint16_t, ptr unsafe.Pointer, size C.int32
 }
 
 //export deck_movie
-func deck_movie(id C.uint64_t) C.DeckReply {
+func deck_movie(id C.uint64_t, start C.uint8_t) C.DeckReply {
+	if start > 1 {
+		return reply(nil, errUnavailable)
+	}
 	if c := find(id); c != nil {
-		return reply(nil, c.movie())
+		return reply(nil, c.movie(start == 1))
 	}
 	return reply(nil, errClosed)
 }

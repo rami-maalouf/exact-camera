@@ -4,7 +4,15 @@ struct CameraIdentity: Codable, Sendable, Equatable {
     let model: String
     let firmware: String
     let movie: Bool
+    let separateMovieStop: Bool
     let peer: String
+
+    func canRecord(start: Bool, in snapshot: Snapshot) -> Bool {
+        guard movie, snapshot.recording == (start ? 0 : 1) else { return false }
+        // a dedicated stop can be sent after reconnecting during a take
+        // without taking over the dials or risking a new recording.
+        return snapshot.hasControl || (!start && separateMovieStop)
+    }
 }
 
 struct CameraLogin: Sendable {
@@ -30,7 +38,7 @@ protocol CameraLink: Sendable {
     var identity: CameraIdentity { get }
     func read() async throws -> Snapshot
     func write(_ code: UInt16, bytes: Data) async throws
-    func movie() async throws
+    func movie(start: Bool) async throws
     func frame() async throws -> Data
     func close() async
 }

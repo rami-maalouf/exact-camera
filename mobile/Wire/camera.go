@@ -76,10 +76,11 @@ type login struct {
 }
 
 type identity struct {
-	Model    string `json:"model"`
-	Firmware string `json:"firmware"`
-	Movie    bool   `json:"movie"`
-	Peer     string `json:"peer"`
+	Model             string `json:"model"`
+	Firmware          string `json:"firmware"`
+	Movie             bool   `json:"movie"`
+	SeparateMovieStop bool   `json:"separateMovieStop"`
+	Peer              string `json:"peer"`
 }
 
 type camera struct {
@@ -189,8 +190,10 @@ func connectCamera(addr string, guid [16]byte, auth *login, previewPort string) 
 	// never surface or store the serial. only use this token to recognize a
 	// reconnect to the same body within the running session.
 	peer := sha256.Sum256([]byte(fmt.Sprintf("%x/%s/%s", c.ptp.ResponderGUID, model, info.SerialNumber)))
+	baseModel, _, _ := strings.Cut(strings.ToUpper(model), " · ")
 	c.info = identity{Model: model, Firmware: strings.TrimSpace(info.DeviceVersion),
-		Movie: slices.Contains(ext.Controls, ptpip.SonyCtlMovie), Peer: hex.EncodeToString(peer[:])}
+		SeparateMovieStop: baseModel == "ZV-E10M2" || baseModel == "ZV-E10 II",
+		Movie:             slices.Contains(ext.Controls, ptpip.SonyCtlMovie), Peer: hex.EncodeToString(peer[:])}
 	ready = true
 	return c, nil
 }
@@ -254,12 +257,17 @@ func (c *camera) write(code uint16, payload []byte) error {
 	return err
 }
 
-func (c *camera) movie() error {
+func (c *camera) movie(start bool) error {
 	if !c.info.Movie {
 		return errUnavailable
 	}
 	ctx, cancel := context.WithTimeout(c.lifetime, commandTimeout)
 	defer cancel()
+	// the zv-e10 ii uses down for start and up for stop. sending both
+	// together can end a clip immediately. other bodies can use a toggle.
+	if c.info.SeparateMovieStop {
+		return c.ptp.SonyButton(ctx, ptpip.SonyCtlMovie, start)
+	}
 	return c.ptp.SonyToggleMovie(ctx)
 }
 

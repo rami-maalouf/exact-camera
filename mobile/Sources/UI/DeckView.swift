@@ -79,24 +79,32 @@ struct DeckView: View {
             ZStack(alignment: .topTrailing) {
                 Color.black.ignoresSafeArea()
                 LivePicture(finder: store.finder, retry: store.retryPreview)
-                Button { fullScreen = false } label: {
-                    Image(systemName: "xmark").font(.headline).frame(width: 46, height: 46)
-                        .background(.black.opacity(0.7), in: .circle)
+                HStack {
+                    recordingBadge
+                    Spacer()
+                    Button { fullScreen = false } label: {
+                        Image(systemName: "xmark").font(.headline).frame(width: 46, height: 46)
+                            .background(.black.opacity(0.7), in: .circle)
+                    }
+                    .foregroundStyle(.white).accessibilityLabel("Exit full screen")
                 }
-                .foregroundStyle(.white).padding().accessibilityLabel("Exit full screen")
+                .padding()
             }
+        }
+    }
+
+    @ViewBuilder private var recordingBadge: some View {
+        if store.snapshot.recording == 1 {
+            Label("REC", systemImage: "record.circle.fill").font(.caption.bold())
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .foregroundStyle(.white).background(.red, in: .capsule)
+                .accessibilityLabel("Recording")
         }
     }
 
     private var picture: some View {
         LivePicture(finder: store.finder, retry: store.retryPreview)
-            .overlay(alignment: .topLeading) {
-                if store.snapshot.recording == 1 {
-                    Label("REC", systemImage: "record.circle.fill").font(.caption.bold())
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .foregroundStyle(.white).background(.red, in: .capsule).padding(12)
-                }
-            }
+            .overlay(alignment: .topLeading) { recordingBadge.padding(12) }
             .overlay(alignment: .bottomTrailing) {
                 Button { fullScreen = true } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").font(.subheadline.bold())
@@ -196,7 +204,7 @@ struct DeckView: View {
 
     @ViewBuilder private var record: some View {
         let recording = store.snapshot.recording == 1
-        if store.identity?.movie == true {
+        if let identity = store.identity, identity.movie {
             Button { store.record(start: !recording) } label: {
                 HStack(spacing: 8) {
                     ZStack {
@@ -208,7 +216,7 @@ struct DeckView: View {
                 }
                 .frame(minHeight: 44).padding(.horizontal, 14).background(.card, in: .capsule)
             }
-            .disabled(!store.ready || !store.snapshot.hasControl || !(store.snapshot.isIdle || recording))
+            .disabled(!store.ready || !identity.canRecord(start: !recording, in: store.snapshot))
             .accessibilityLabel(recording ? "Stop recording" : "Start recording")
         } else if recording {
             Label("Recording", systemImage: "record.circle").foregroundStyle(.red)
@@ -221,7 +229,12 @@ struct DeckView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("The camera has control").font(.headline)
                     if store.snapshot.canClaim {
-                        Button("Enable remote controls") { store.claim() }.disabled(!store.ready)
+                        Button { store.claim() } label: {
+                            Text("Enable remote controls").frame(minHeight: 44).contentShape(.rect)
+                        }
+                        .disabled(!store.ready)
+                    } else if store.snapshot.recording == 1 {
+                        Text("Recording is in progress. The dials stay on the camera until standby.").font(.subheadline)
                     } else {
                         Text("Check Remote Shooting and the camera’s standby state.").font(.subheadline)
                     }
@@ -235,7 +248,7 @@ struct DeckView: View {
                 }
             }
             .padding(.vertical, 6).background(.card, in: .rect(cornerRadius: 22))
-            testButton
+            if store.snapshot.hasControl { testButton }
         }
         .padding(.vertical, 2)
     }
@@ -274,7 +287,6 @@ struct DeckView: View {
         }
         if let progress = store.progress { return progress }
         if !store.pending.isEmpty { return "Waiting for the camera" }
-        if !store.snapshot.hasControl { return "Camera has control" }
         if let (start, next) = store.testStops { return "\(start.label) → \(next.label) → \(start.label)" }
         if !store.snapshot.isIdle { return "Wait for standby" }
         return "Use A or M and an adjustable lens"

@@ -24,7 +24,6 @@ var little = binary.LittleEndian
 type camera struct {
 	mu          sync.Mutex
 	values      map[uint16]int64
-	pressed     bool
 	modeChanged time.Time
 }
 
@@ -181,10 +180,11 @@ func (c *camera) handle(op uint16, arg uint32, input []byte) (uint16, []byte) {
 		}
 		v := little.Uint16(input)
 		if v == 2 {
-			c.pressed = true
-		} else if v == 1 && c.pressed {
-			c.values[0xd21d] = 1 - c.values[0xd21d]
-			c.pressed = false
+			c.values[0xd21d] = 1
+		} else if v == 1 {
+			c.values[0xd21d] = 0
+		} else {
+			return 0x201d, nil
 		}
 		log.Printf("movie %d, recording=%d", v, c.values[0xd21d])
 		return ok, nil
