@@ -4,6 +4,7 @@ import Foundation
     private let defaults: UserDefaults
     private let checkFile: URL
     private let presetsKey = "camera.presets"
+    private let homeKey = "camera.homePreference"
     let initiator: UUID
 
     init(defaults: UserDefaults = .standard, directory: URL = URL.applicationSupportDirectory) {
@@ -23,6 +24,12 @@ import Foundation
         set {
             if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: presetsKey) }
         }
+    }
+
+    // the preference is the only part of a saved connection in defaults.
+    var homePreference: HomePreference {
+        get { defaults.string(forKey: homeKey).flatMap(HomePreference.init) ?? .once }
+        set { defaults.set(newValue.rawValue, forKey: homeKey) }
     }
 
     var lastCheck: ApertureCheck? {

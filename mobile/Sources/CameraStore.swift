@@ -25,6 +25,7 @@ import UIKit
     }
 
     private let library: Library
+    private let keychain = HomeKeychain()
     let route = WiFiRoute()
     let finder = Viewfinder()
 
@@ -37,6 +38,10 @@ import UIKit
     private(set) var check: ApertureCheck?
     private(set) var presets: [CameraPreset]
     private(set) var verifiedThisSession = false
+    private(set) var savedCamera: HomeCamera.Details?
+    private(set) var homePreference: HomePreference
+    private(set) var managingHome = false
+    var homeSelected: Bool
     var message: String?
 
     @ObservationIgnored private var active: CameraSession?
@@ -49,9 +54,13 @@ import UIKit
     @ObservationIgnored private var backgrounded = false
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var firstActivation = true
+    @ObservationIgnored private var automaticPaused = false
 
     init(library: Library = Library()) {
         self.library = library
+        homePreference = library.homePreference
+        homeSelected = library.homePreference != .once
         presets = library.presets
         check = library.lastCheck
     }
@@ -79,13 +88,90 @@ import UIKit
         connect(Destination(address: host, login: nil, direct: true))
     }
 
-    func connect(_ target: Destination) {
-        guard phase == .welcome, !backgrounded else { return }
+    func connect(_ target: Destination, remember: HomePreference = .once) {
+        guard phase == .welcome, !backgrounded, !managingHome else { return }
+        pauseAutomatic()
         resume = nil
-        open(target, resuming: nil)
+        homeSelected = !target.direct
+        open(target, resuming: nil, remember: remember)
     }
 
-    private func open(_ target: Destination, resuming previous: Resume?) {
+    func pauseAutomatic() {
+        automaticPaused = true
+    }
+
+    func setAutomatic(_ enabled: Bool) {
+        guard savedCamera != nil else { return }
+        setPreference(enabled ? .automatic : .manual)
+    }
+
+    private func setPreference(_ preference: HomePreference) {
+        homePreference = preference
+        library.homePreference = preference
+    }
+
+    func forgetCamera() {
+        guard phase == .welcome, !managingHome else { return }
+        pauseAutomatic()
+        managingHome = true
+        Task {
+            defer { managingHome = false }
+            do {
+                try await keychain.forget()
+                savedCamera = nil
+                setPreference(.once)
+                message = nil
+            } catch { message = "Couldn’t remove the camera from Keychain. Unlock this iPhone and try again." }
+        }
+    }
+
+    func connectSaved(at address: String? = nil) {
+        pauseAutomatic()
+        loadCamera(automatic: false, address: address)
+    }
+
+    private func loadCamera(automatic: Bool, address: String? = nil) {
+        guard homePreference != .once, phase == .welcome, !managingHome, !backgrounded else { return }
+        managingHome = true
+        Task {
+            defer { managingHome = false }
+            do {
+                guard let camera = try await keychain.load() else {
+                    savedCamera = nil
+                    setPreference(.once)
+                    message = "Set up Home Wi-Fi again. This iPhone doesn’t have the saved sign-in."
+                    return
+                }
+                savedCamera = camera.details
+                guard !backgrounded, phase == .welcome else { return }
+                if automatic {
+                    guard !automaticPaused, homeSelected, homePreference == .automatic,
+                          WiFiRoute.isNearby(camera.details.address) else { return }
+                }
+                let target = camera.destination(at: address)
+                let moved = target.address != camera.details.address
+                open(target, resuming: nil, remember: moved ? homePreference : .once,
+                     expectedModel: camera.details.model)
+            } catch {
+                message = "Can’t read the saved camera. Unlock this iPhone and try again."
+            }
+        }
+    }
+
+    private func rememberCamera(_ camera: HomeCamera, preference: HomePreference) async {
+        managingHome = true
+        defer { managingHome = false }
+        do {
+            try await keychain.save(camera)
+            savedCamera = camera.details
+            setPreference(preference)
+        } catch {
+            message = "Couldn’t save this connection in Keychain. Set up Home Wi-Fi again to remember it."
+        }
+    }
+
+    private func open(_ target: Destination, resuming previous: Resume?,
+                      remember: HomePreference = .once, expectedModel: String? = nil) {
         generation += 1
         let token = generation
         let reconnect = previous != nil
@@ -104,7 +190,8 @@ import UIKit
                 do {
                     let wire = try await WireLink.open(target, guid: self.library.initiator)
                     let session = CameraSession(link: wire, claimed: previous?.claimed ?? false)
-                    if let previous, previous.identity.peer != wire.identity.peer {
+                    if previous.map({ $0.identity.peer != wire.identity.peer }) == true ||
+                        expectedModel.map({ $0 != wire.identity.model }) == true {
                         await wire.close()
                         throw CameraError.otherBody
                     }
@@ -135,6 +222,9 @@ import UIKit
                     UIApplication.shared.isIdleTimerDisabled = true
                     self.finder.start(wire)
                     self.startPolling()
+                    if remember != .once, let camera = HomeCamera(confirmed: target, model: wire.identity.model) {
+                        await self.rememberCamera(camera, preference: remember)
+                    }
                     return
                 } catch {
                     if let candidate { _ = try? await candidate.disconnect() }
@@ -144,12 +234,17 @@ import UIKit
             }
             guard token == self.generation else { return }
             self.reset()
-            self.message = failure.localizedDescription + (previous?.claimed == true ? " Check dial priority on the camera." : "")
+            if failure as? CameraError != .offline { self.pauseAutomatic() }
+            let detail = !target.direct && failure as? CameraError == .offline
+                ? "Camera not found. Check that it’s awake on the same Wi-Fi and its IP address hasn’t changed."
+                : failure.localizedDescription
+            self.message = detail + (previous?.claimed == true ? " Check dial priority on the camera." : "")
         }
     }
 
     func cancelConnection() {
         guard phase == .connecting || phase == .reconnecting else { return }
+        if !backgrounded { pauseAutomatic() }
         generation += 1
         opening?.cancel()
         reset()
@@ -309,6 +404,7 @@ import UIKit
 
     func disconnect() {
         guard phase == .connected else { return }
+        if !backgrounded { pauseAutomatic() }
         phase = .closing
         clearPending()
         finder.stop()
@@ -374,8 +470,14 @@ import UIKit
     }
 
     func foreground() {
+        let openingApp = firstActivation || backgrounded
+        firstActivation = false
         backgrounded = false
-        resumeIfReady()
+        if resume != nil {
+            resumeIfReady()
+        } else if openingApp && (savedCamera == nil || (!automaticPaused && homePreference == .automatic)) {
+            loadCamera(automatic: true)
+        }
     }
 
     private func resumeIfReady() {

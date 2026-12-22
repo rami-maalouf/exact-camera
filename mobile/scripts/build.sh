@@ -11,7 +11,8 @@ case "$sdk" in
         if [ "${DECK_PROVISION:-0}" = 1 ]; then flags+=(-allowProvisioningUpdates); fi
         ;;
     iphonesimulator)
-        flags+=(-configuration Debug -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO)
+        # the simulator needs an app identifier to test real keychain access.
+        flags+=(-configuration Debug -destination "generic/platform=iOS Simulator" CODE_SIGN_IDENTITY=-)
         ;;
     *) echo "use iphoneos or iphonesimulator" >&2; exit 2 ;;
 esac

@@ -105,12 +105,55 @@ private actor TestBody: CameraLink {
         precondition(Setting.aperture.control(in: real)?.editable == false)
         precondition(real[Setting.stabilization.code] == nil)
         print("pass: public 352-property a6700 wireless snapshot, including locked controls")
+        try homeConnection()
         try await control()
         try await check()
         try await failures()
         try await presets()
         try await modeChange()
         try await recording()
+    }
+
+    static func homeConnection() throws {
+        precondition(Destination.ipv4(" 192.168.001.040\n") == "192.168.1.40")
+        for malformed in ["", "0.1.2", ".0.1.2", "0.1.2.256", "0.1.+2.3", "0.1.2.0003", "0.1.2.3:22", "0.1.2.3\0"] {
+            precondition(Destination.ipv4(malformed) == nil)
+        }
+        let network = WiFiSubnet(ip: 0xc0a80129, mask: 0xffffff00)
+        precondition(network.suggestedGateway == "192.168.1.1")
+        precondition(network.containsCamera(0xc0a80128))
+        for ip: UInt32 in [network.ip, 0xc0a80100, 0xc0a801ff, 0xc0a80028, 0x0a000005] {
+            precondition(!network.containsCamera(ip))
+        }
+        let wide = WiFiSubnet(ip: 0x0a000203, mask: 0xffff0000)
+        precondition(wide.suggestedGateway == nil && wide.containsCamera(0x0a000a01))
+        precondition(!WiFiSubnet(ip: 1, mask: 0).containsCamera(2))
+        let pin = "SHA256:test-fixture"
+        let login = CameraLogin(user: "fixture", password: "example", fingerprint: pin)
+        let ip = "192.168.1.40"
+        let model = "ZV-E10M2"
+        let target = Destination(address: ip, login: login, direct: false)
+        let direct = Destination(address: ip, login: login, direct: true)
+        precondition(HomeCamera(confirmed: direct, model: model) == nil)
+        precondition(HomeCamera(confirmed: Destination(address: ip, login: nil, direct: false), model: model) == nil)
+        precondition(HomeCamera(confirmed: target, model: "") == nil)
+        guard let camera = HomeCamera(confirmed: target, model: model) else { fatalError("missing verified camera") }
+        let saved = try JSONEncoder().encode(camera)
+        let original = try JSONDecoder().decode(HomeCamera.self, from: saved)
+        precondition(original.details == camera.details && original.destination().address == ip)
+        let moved = original.destination(at: "192.168.1.42")
+        precondition(!moved.direct && moved.address != ip && moved.login?.fingerprint == pin)
+        precondition(moved.login?.password == login.password && moved.login?.user == login.user)
+        let suite = "camera-deck-tests-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let library = Library(defaults: defaults)
+        precondition(library.homePreference == .once)
+        for option in [HomePreference.manual, .automatic, .once] {
+            library.homePreference = option
+            precondition(Library(defaults: defaults).homePreference == option)
+        }
+        print("pass: saved camera opt-in, same-subnet selection and pinned address changes")
     }
 
     static func control() async throws {
@@ -141,7 +184,8 @@ private actor TestBody: CameraLink {
     }
 
     static func check() async throws {
-        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let workspace = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+        let dir = workspace.appending(path: UUID().uuidString)
         let suite = "test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { try? FileManager.default.removeItem(at: dir); defaults.removePersistentDomain(forName: suite) }

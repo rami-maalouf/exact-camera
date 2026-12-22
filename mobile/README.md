@@ -2,11 +2,30 @@
 
 ## Direct camera control
 
-The Sony ZV-E10 II (ZV-E10M2) supplies Wi-Fi. HDMI can keep carrying video to the Cam Link. The phone owns the remote session, so both Macs can be off. A shared Wi-Fi network is optional.
+Camera Deck talks to the Sony ZV-E10 II (ZV-E10M2) over your existing network or the Sony’s own Wi-Fi. HDMI can keep carrying video to the Cam Link. Both Macs can be off for camera control.
 
 **Hardware check.** A user running version 1.0 (2) on an iPhone 16 Pro reported **Aperture verified** after connecting to the ZV-E10 II. This result covers aperture control and restoration. Video recording, simultaneous HDMI capture and sustained preview performance need separate checks on the intended setup.
 
 An end-to-end pass requires the physical phone to read the actual camera's model and current aperture, move one supported aperture step, confirm the result by reading the camera, restore the original value and confirm it again. The camera must be idle. Recording is always a separate, intentional action. A network simulator can exercise the interface and the wire protocol but cannot establish this hardware result.
+
+## Home Wi-Fi for a mounted camera
+
+Use **Home Wi-Fi** to keep the iPhone on its usual network. Before mounting the Sony, do this once while you can see its menus. The phone and camera need to be able to reach each other on the network. A guest network that isolates devices will prevent the connection.
+
+1. On the Sony, open **Network > Wi-Fi**. Turn **Wi-Fi Connect** on, then choose **Access Point Set.** and join the same secured Wi-Fi as the iPhone. The Sony [remembers the access point and gives it priority](https://helpguide.sony.net/ilc/2430/v1/en/contents/0706_access_point_manual.html).
+2. Turn **Network > Cnct./Remote Sht. > Remote Shoot Function > Remote Shooting** on. Keep access authentication enabled. Find the [camera’s IP address](https://helpguide.sony.net/ilc/2430/v1/en/contents/0706_display_wireless_lan_info.html) in **Network > Wi-Fi > Display Wi-Fi Info.**
+3. In Camera Deck, select **Home Wi-Fi > Set Up Home Wi-Fi**. Enter the address and tap **Read camera fingerprint**. Allow Local Network if prompted. Under **Network > Network Option > Access Authen. Info** on the Sony, check that the whole fingerprint matches. Only then tap **Matches my camera**. Enter the camera user and password from that screen on the iPhone. The app never asks for your router password.
+4. Turn on **Remember this camera** and leave **Connect on open** on for automatic sign-in. Tap **Connect Camera**. With the Sony idle in Movie A or M, run **Check aperture control**. Disconnect, shut down the camera normally, turn it back on and wait for Wi-Fi. Relaunch the app and verify it reconnects before moving the camera out of reach.
+
+These steps use Sony’s [connection through a Wi-Fi router](https://helpguide.sony.net/promobile/mc/v1/en/contents/connecting_access_point_fx3.html). The saved camera uses one IP address. If possible, reserve that address in the router’s DHCP settings to avoid having to check the display again. If it changes, use **Manage Camera > New IP address > Connect at New Address**. The new address replaces the old one only after the camera’s fingerprint, model and settings have been checked. A different fingerprint blocks the connection before any password is sent.
+
+When enabled, a fresh launch tries the saved address on the local Wi-Fi subnet. There is no network scan or background polling. While connected, switching apps releases control and returning resumes the session. **Disconnect Camera** or **Cancel** keeps the app idle until you connect manually or relaunch. To keep one-tap sign-in without automatic connections, turn off **Connect on open** in **Manage Camera**.
+
+### Power between shoots
+
+The Sony has to be powered and awake to accept a shooting connection. Closing Camera Deck releases its session and leaves the camera’s power and network settings alone. Sony documents [Cnct. while Power OFF](https://helpguide.sony.net/ilc/2430/v1/en/contents/0703_connect_while_power_off.html) for image browsing and transfers. Leave it off if you only want shooting control. The [power save timer](https://helpguide.sony.net/ilc/2430/v1/en/contents/0601B_power_save_start_time.html) has exceptions, including power through the camera’s USB port, a TV or computer connection, streaming and recording. Test with the actual HDMI capture chain before depending on sleep.
+
+A dummy battery supplies power through the battery compartment. A switched outlet can control the supply, but remote startup after power is restored is unverified on this setup. Keep a way to reach the camera’s switch. Stop recording, wait for card activity to finish and shut down normally before switching the supply off. [Sony’s DC-C1 instructions](https://www.sony.com/electronics/support/res/manuals/5062/ac4feb2b8a6c8f395e61c1aba05cfe14/50629810M.pdf) warn that losing power during shooting can corrupt files.
 
 ## First connection
 
@@ -35,9 +54,9 @@ Disconnecting never sends a stop request. If the link drops, verify recording on
 
 ### When the camera asks for access authentication
 
-Leave authentication enabled. Choose **Connection options** and turn on **Use access authentication**. For both devices on the same router choose **Shared Wi-Fi**, then enter the camera's address from **Network > Wi-Fi > Display Wi-Fi Info.**
+Leave authentication enabled. For a direct session, choose **Camera Wi-Fi > Connection options** and turn on **Use access authentication** if required. Wi-Fi Direct normally uses the camera’s Wi-Fi password in iPhone Settings. For both devices on the same router use **Home Wi-Fi**.
 
-Tap **Read camera fingerprint**. Compare the full fingerprint against **Network > Network Option > Access Authen. Info** on the camera before confirming. Enter the user and password on the phone. Authentication uses a verified SSH connection, with no fallback to an unverified key. The app does not persist the password. Wi-Fi Direct uses the camera's own Wi-Fi password in Settings and normally needs no separate sign-in.
+Tap **Read camera fingerprint**. Compare the full fingerprint against **Network > Network Option > Access Authen. Info** on the camera before confirming. Enter the user and password on the phone. Authentication uses a verified SSH connection, with no fallback to an unverified key. Sign-in is session-only by default. If you explicitly choose to remember a home camera, its verified fingerprint, address, model and sign-in are stored as one [device-only Keychain item](https://developer.apple.com/documentation/security/ksecattraccessiblewhenunlockedthisdeviceonly) after a successful connection. This item is accessible only while the iPhone is unlocked. **Manage Camera > Forget Camera** removes the item without deleting presets or check results.
 
 ## Native build
 
@@ -54,5 +73,7 @@ DECK_TEAM=YOUR_TEAM mobile/scripts/build.sh iphoneos
 Set `DECK_DERIVED` to an absolute path for an external build directory. The default is `mobile/Generated/DerivedData`. Set `DECK_PROVISION=1` to let an authenticated Xcode update provisioning profiles. Install the signed `Build/Products/Release-iphoneos/CameraDeck.app` from that directory on a registered phone. Development builds expire with the signing profile or certificate.
 
 For a local integration test, run `go run ./cmd/simcamera` from `mobile/Wire` on the Mac. Only the simulator build accepts loopback. In its connection options enter `127.0.0.1` for the simulated camera. The fixture labels its model “Sim” and sends a moving test pattern. It cannot verify a real lens. The test suite also decodes a [captured α6700 Wi-Fi property packet](https://github.com/Knallli/alpha2go/blob/v0.3.0/ptpip/testdata/a6700-9209.bin).
+
+For the Home Wi-Fi flow, run `go run ./cmd/simcamera -home` and use the same loopback address. Compare the printed fingerprint, then sign into this local test server with `fixture` and `camera-test`. Test both one-time and saved connections. Disconnect, relaunch and verify the automatic sign-in. Stop and restart the server to change its key. The app should show the fingerprint warning with zero authentication requests on the replacement server. Forget the test camera when finished.
 
 The phone stores presets and a random initiator ID locally. A check writes a small receipt to `Library/Application Support/CameraCheck.json` inside the app. The receipt excludes the serial number, network addresses, credentials and preview images. No camera files are read or imported.

@@ -15,7 +15,7 @@ struct CameraIdentity: Codable, Sendable, Equatable {
     }
 }
 
-struct CameraLogin: Sendable {
+struct CameraLogin: Sendable, Codable {
     let user: String
     let password: String
     let fingerprint: String
@@ -28,7 +28,21 @@ struct Destination: Sendable {
 
     var connection: String {
         if direct { return "Camera Wi-Fi" }
-        return "Shared Wi-Fi"
+        return "Home Wi-Fi"
+    }
+
+    // accept zero-padded camera displays as decimal. the wire still enforces local addresses.
+    static func ipv4(_ input: String) -> String? {
+        let parts = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        var octets: [String] = []
+        for part in parts {
+            guard (1...3).contains(part.utf8.count), part.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let value = UInt8(part) else { return nil }
+            octets.append(String(value))
+        }
+        return octets.joined(separator: ".")
     }
 }
 

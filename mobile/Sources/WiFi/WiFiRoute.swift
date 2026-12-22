@@ -22,6 +22,19 @@ import Observation
     // some camera hotspots provide dhcp without advertising a default route.
     // only suggest the first host on an actual wi-fi /24. never walk the subnet.
     static func suggestion() -> String? {
+        subnet()?.suggestedGateway
+    }
+
+    static func isNearby(_ address: String) -> Bool {
+        #if targetEnvironment(simulator)
+        if address == "127.0.0.1" { return true }
+        #endif
+        var camera = in_addr()
+        guard inet_pton(AF_INET, address, &camera) == 1 else { return false }
+        return subnet()?.containsCamera(camera.s_addr.bigEndian) == true
+    }
+
+    private static func subnet() -> WiFiSubnet? {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first) == 0, let first else { return nil }
         defer { freeifaddrs(first) }
@@ -32,9 +45,7 @@ import Observation
                   let mask = adapter.ifa_netmask else { continue }
             let subnet = UnsafeRawPointer(mask).load(as: sockaddr_in.self).sin_addr.s_addr.bigEndian
             let ip = UnsafeRawPointer(address).load(as: sockaddr_in.self).sin_addr.s_addr.bigEndian
-            if subnet == 0xffffff00, ip & 255 > 1 {
-                return "\(ip >> 24).\((ip >> 16) & 255).\((ip >> 8) & 255).1"
-            }
+            return WiFiSubnet(ip: ip, mask: subnet)
         }
         return nil
     }

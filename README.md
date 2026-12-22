@@ -4,7 +4,7 @@
 
 ## Connect the iPhone
 
-Start with [the three Wi-Fi steps](mobile/README.md#first-connection). The phone and camera do not need a computer, router or USB cable. Once connected, the aperture, shutter, ISO and brightness controls show what the current camera mode allows. For a stream, leave HDMI on the Cam Link and check the image in OBS before going live. The aperture check does not verify HDMI or recording.
+For a mounted camera, [set up Home Wi-Fi](mobile/README.md#home-wi-fi-for-a-mounted-camera) so the phone can stay online and remember the Sony. Away from home, use [Camera Wi-Fi](mobile/README.md#first-connection) without a router. Both routes work without a computer or USB cable. Once connected, the aperture, shutter, ISO and brightness controls show what the current camera mode allows. For a stream, leave HDMI on the Cam Link and check the image in OBS before going live. The aperture check does not verify HDMI or recording.
 
 ## Connect the MacBook
 
