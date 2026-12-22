@@ -33,7 +33,7 @@ enum Setting: String, CaseIterable {
         1: "M", 0x10002: "P", 0x20003: "A", 0x30004: "S", 0x48000: "Auto"
     ]
 
-    private func label(_ value: UInt64, current: UInt64) -> String? {
+    func label(_ value: UInt64, current: UInt64) -> String? {
         switch self {
         case .mode:
             // do not move the body between movie and still capture.

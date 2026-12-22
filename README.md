@@ -1,6 +1,6 @@
-# Camera Deck for Mac
+# Camera Deck for iPhone and Mac
 
-Camera Deck is a compact setup panel for one Sony camera. The private USB build includes Sony's Camera Remote SDK and a second connection option using macOS ImageCaptureCore. Both work locally. You don't need to install a driver, run a server or keep another Mac powered on. **Live control on the ZV-E10 II still needs a hardware test.**
+[Camera Deck for iPhone](mobile/README.md) controls one Sony camera over Wi-Fi. The private Mac build uses USB with Sony's Camera Remote SDK or macOS ImageCaptureCore. Both apps run locally. **The physical ZV-E10 II still needs a hardware test.**
 
 ## Connect the MacBook
 
@@ -17,7 +17,7 @@ Click **Disconnect** before unplugging. If Camera Deck took control of the expos
 | Set up a take | Connect the camera to the MacBook Pro with a USB-C data cable. Select **Remote Shoot (PC Remote)** on the camera. No second computer is required. |
 | Use the camera as a USB webcam | Set movie exposure first, disconnect in Camera Deck, reconnect the cable and select **Live Stream (USB Streaming)**. Check the actual feed before going live. |
 | Adjust exposure throughout a stream | Test clean HDMI into a capture device for OBS, keeping USB-C free for PC Remote. This combination still needs a trial on the intended rig. |
-| Control from a phone today | Use Sony Monitor & Control with camera-hosted Wi-Fi. Disconnect it before controlling from the Mac. Camera Deck has no mobile client yet. |
+| Control from an iPhone | Join the Sony's Wi-Fi, open [Camera Deck](mobile/README.md) and tap **Connect Camera**. Close other camera remotes before connecting. |
 
 Sony documents [USB and Wi-Fi remote shooting](https://helpguide.sony.net/ilc/2430/v1/en/contents/0903_pc_remote_function.html), [HDMI with separate remote control](https://helpguide.sony.net/promobile/mc/v1/en/contents/connecting_hdmi_uvc.html), and the restrictions of [USB Streaming](https://helpguide.sony.net/ilc/2430/v1/en/contents/211h_usb_streaming.html). USB Streaming disables remote shooting, smartphone control, Bluetooth and Picture Profile. The stream has its own output resolution and frame rate. On-camera controls remain useful while streaming.
 

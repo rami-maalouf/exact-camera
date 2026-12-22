@@ -1,0 +1,230 @@
+import Foundation
+
+private struct Change: Equatable, Sendable {
+    let code: UInt16
+    let value: UInt64
+    init(_ code: UInt16, _ value: UInt64) {
+        self.code = code
+        self.value = value
+    }
+}
+
+private actor TestBody: CameraLink {
+    let identity = CameraIdentity(model: "Test body", firmware: "1.02", movie: true, peer: "private")
+    var values: Snapshot = [:]
+    var writes: [Change] = []
+    var toggles = 0
+    var closed = false
+    var ignoreNext = false
+    var changeThenThrow = false
+    var delayed: Change?
+    var delayNext = false
+    var overrideValue: UInt64?
+    var pollAfterMove = 0
+
+    init(priority: UInt64 = 0, aperture: UInt64 = 560) {
+        let descriptors: [(UInt16, UInt64, Int, [UInt64])] = [
+            (0xd25a, priority, 1, [0, 1]), (0x500e, 0x78053, 4, [0x78051, 0x78053, 1]),
+            (0x5007, aperture, 2, [800, 560, 630]), (0xd20d, 0x1003c, 4, [0x10050, 0x1003c]),
+            (0xd21e, 400, 4, [400, 0xffffff, 100]), (0x5010, 0, 2, [0, 300, 0xfed4]),
+            (0xd21d, 0, 1, []), (0x5005, 2, 2, [2, 4]), (0xd218, 100, 1, [])
+        ]
+        for (code, value, width, choices) in descriptors {
+            values[code] = SonyProperty(code: code, current: value, writable: !choices.isEmpty,
+                                        choices: choices, width: width)
+        }
+    }
+
+    func put(_ code: UInt16, _ value: UInt64, writable: Bool? = nil) {
+        let old = values[code]!
+        values[code] = SonyProperty(code: code, current: value, writable: writable ?? old.writable,
+                                    choices: old.choices, width: old.width)
+    }
+    func ignore() { ignoreNext = true }
+    func loseAck() { changeThenThrow = true }
+    func delay() { delayNext = true }
+    func interfere(_ value: UInt64) { overrideValue = value }
+
+    func read() async throws -> Snapshot {
+        if closed { throw CameraError.offline }
+        if let delayed {
+            self.delayed = nil
+            put(delayed.code, delayed.value)
+            throw CameraError.busy
+        }
+        if let overrideValue, writes.last == Change(0x5007, 630) {
+            pollAfterMove += 1
+            if pollAfterMove == 2 { put(0x5007, overrideValue) }
+        }
+        return values
+    }
+
+    func write(_ code: UInt16, bytes: Data) async throws {
+        let value = bytes.reversed().reduce(0 as UInt64) { ($0 << 8) + UInt64($1) }
+        let change = Change(code, value)
+        writes.append(change)
+        precondition(bytes.count == values[code]?.width)
+        if ignoreNext { ignoreNext = false; return }
+        if delayNext { delayNext = false; delayed = change; return }
+        put(code, value)
+        if changeThenThrow { changeThenThrow = false; throw CameraError.unconfirmed }
+    }
+    func movie() async throws {
+        toggles += 1
+        put(0xd21d, values[0xd21d]!.current == 0 ? 1 : 0)
+    }
+    func frame() async throws -> Data { throw CameraError.preview }
+    func close() async { closed = true }
+}
+
+@main @MainActor private enum CoreTests {
+    static func expect(_ error: CameraError, operation: () async throws -> Void) async {
+        do { try await operation(); fatalError("expected \(error)") }
+        catch let actual as CameraError { precondition(actual == error) }
+        catch { fatalError("unexpected error: \(error)") }
+    }
+
+    static func expectWrites(_ link: TestBody, _ expected: [Change]) async {
+        let actual = await link.writes
+        precondition(actual == expected, "wrong changes: \(actual)")
+    }
+
+    static func main() async throws {
+        let packet = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let real = try SonyProperty.decode(packet)
+        precondition(real.count == 242 && real.canClaim && real.battery == 57)
+        precondition(Setting.mode.control(in: real)?.current.label == "Auto")
+        precondition(Setting.aperture.control(in: real)?.current.label == "f/3.5")
+        precondition(Setting.aperture.control(in: real)?.editable == false)
+        precondition(real[Setting.stabilization.code] == nil)
+        print("pass: public 352-property a6700 wireless snapshot, including locked controls")
+        try await control()
+        try await check()
+        try await failures()
+        try await presets()
+        try await recording()
+    }
+
+    static func control() async throws {
+        let link = TestBody()
+        let s = CameraSession(link: link)
+        try await s.refresh()
+        precondition(s.snapshot.battery == 100 && s.snapshot.movieMode)
+        precondition(Setting.aperture.control(in: s.snapshot)?.stops.map(\.value) == [560, 630, 800])
+        precondition(Setting.shutter.control(in: s.snapshot)?.stops.map(\.label) == ["1/60", "1/80"])
+        precondition(Setting.compensation.control(in: s.snapshot)?.stops.map(\.label) == ["-0.3 EV", "0.0 EV", "+0.3 EV"])
+        precondition(Setting.iso.control(in: s.snapshot)?.stops.map(\.label) == ["Auto", "100", "400"])
+        precondition(Setting.mode.control(in: s.snapshot)?.stops.map(\.label) == ["A", "M"])
+        await expect(.missingPriority) { try await s.set(.aperture, value: 630) }
+        try await s.enableControls()
+        await expect(.stale) { try await s.set(.aperture, value: 640) }
+        await expect(.stale) { try await s.set(.mode, value: 1) }
+        await link.put(0x5007, 800)
+        await expect(.stale) { try await s.set(.aperture, value: 630) }
+        await link.put(0x5007, 560)
+        try await s.set(.aperture, value: 560)
+        await link.delay()
+        try await s.set(.compensation, value: 0xfed4)
+        try await s.disconnect()
+        await expectWrites(link, [Change(0xd25a, 1), Change(0x5010, 0xfed4), Change(0xd25a, 0)])
+        let closed = await link.closed
+        precondition(closed)
+        print("pass: control priority, stale settings, signed stops, delayed response and release")
+    }
+
+    static func check() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let suite = "test." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { try? FileManager.default.removeItem(at: dir); defaults.removePersistentDomain(forName: suite) }
+        let lib = Library(defaults: defaults, directory: dir)
+        for initial in [UInt64(560), 800] {
+            let link = TestBody(priority: 1, aperture: initial)
+            let s = CameraSession(link: link)
+            try await s.refresh()
+            var stages: [ApertureCheck.Stage] = []
+            try await s.checkAperture(connection: "Fixture", expected: s.apertureStops()) { check in
+                stages.append(check.stage)
+                try! lib.store(check)
+            }
+            precondition(stages == [.started, .moved, .restored])
+            let fresh = Library(defaults: defaults, directory: dir)
+            precondition(lib.initiator == fresh.initiator && fresh.lastCheck?.passed == true)
+            let text = try String(contentsOf: dir.appending(path: "CameraCheck.json"), encoding: .utf8)
+            precondition(!text.contains(link.identity.peer))
+            try await s.disconnect()
+            await expectWrites(link, [Change(0x5007, 630), Change(0x5007, initial)])
+        }
+        print("pass: one stop in both directions, confirmed restore, local receipt and existing control preserved")
+    }
+
+    static func failures() async throws {
+        let link = TestBody(priority: 1)
+        let s = CameraSession(link: link, readbackLimit: .milliseconds(65))
+        try await s.refresh()
+        let stops = try s.apertureStops()
+        var receipt: ApertureCheck?
+        func run() async throws {
+            try await s.checkAperture(connection: "Fixture", expected: stops) { receipt = $0 }
+        }
+        await link.put(0xd21d, 1)
+        await expect(.checkRecording, operation: run)
+        await link.put(0xd21d, 0)
+        await link.put(0x5007, 800)
+        await expect(.stale, operation: run)
+        await link.put(0x5007, 560, writable: false)
+        await expect(.lockAperture, operation: run)
+        await expectWrites(link, [])
+        await link.put(0x5007, 560, writable: true)
+        await link.ignore()
+        await expect(.unconfirmed, operation: run)
+        precondition(receipt?.passed == false)
+        await expectWrites(link, [Change(0x5007, 630)])
+        await link.loseAck()
+        await expect(.unconfirmed, operation: run)
+        precondition(receipt?.passed == false)
+        await expectWrites(link, [Change(0x5007, 630), Change(0x5007, 630), Change(0x5007, 560)])
+        await link.interfere(800)
+        await expect(.interrupted, operation: run)
+        precondition(receipt?.stage == .failed && s.snapshot[0x5007]?.current == 800)
+        await expectWrites(link, [Change(0x5007, 630), Change(0x5007, 630), Change(0x5007, 560), Change(0x5007, 630)])
+        print("pass: recording and stale check refusal, ignored writes, lost acknowledgement and body changes")
+    }
+
+    static func presets() async throws {
+        let link = TestBody(priority: 1)
+        let s = CameraSession(link: link)
+        try await s.refresh()
+        let preset = try CameraPreset(name: "  Studio  ", model: link.identity.model, snapshot: s.snapshot)
+        let copy = try JSONDecoder().decode(CameraPreset.self, from: JSONEncoder().encode(preset))
+        precondition(copy == preset && copy.name == "Studio" && copy.items.count == 6)
+        await link.put(0xd21e, 100)
+        await link.put(0x5007, 630)
+        try await s.apply(copy)
+        await expectWrites(link, [Change(0xd21e, 400), Change(0x5007, 560)])
+        await link.put(0xd21e, 100)
+        await link.put(0x5007, 800, writable: false)
+        do {
+            try await s.apply(copy)
+            fatalError("preset accepted locked aperture")
+        } catch let failure as PresetFailure {
+            precondition(failure.applied == 1 && failure.setting == "Aperture")
+        }
+        await link.put(0x500e, 1)
+        await expect(.unsafeMode) { try await s.apply(copy) }
+        await expectWrites(link, [Change(0xd21e, 400), Change(0x5007, 560), Change(0xd21e, 400)])
+        print("pass: preset persistence, revalidation, partial changes and movie/photo separation")
+    }
+
+    static func recording() async throws {
+        let link = TestBody(priority: 1)
+        let s = CameraSession(link: link)
+        try await s.record(start: true)
+        await expect(.recording) { try await s.record(start: true) }
+        try await s.record(start: false)
+        await expect(.recording) { try await s.record(start: false) }
+        let count = await link.toggles
+        precondition(count == 2 && s.snapshot.isIdle)
+        print("pass: movie start and stop with fresh state checks and no double toggle")
+    }
+}

@@ -1,0 +1,374 @@
+import Foundation
+import Observation
+import UIKit
+
+@MainActor @Observable final class CameraStore {
+    enum Phase: Equatable {
+        case welcome, connecting, connected, reconnecting, closing
+    }
+
+    private enum Action {
+        case update(Setting, UInt64)
+        case poll, claim, record(Bool), check(Stop, Stop), preset(CameraPreset)
+        var exclusive: Bool {
+            switch self {
+            case .update, .poll: false
+            default: true
+            }
+        }
+    }
+
+    private struct Resume {
+        let target: Destination
+        let identity: CameraIdentity
+        let claimed: Bool
+    }
+
+    private let library: Library
+    let route = WiFiRoute()
+    let finder = Viewfinder()
+
+    private(set) var phase: Phase = .welcome
+    private(set) var snapshot: Snapshot = [:]
+    private(set) var identity: CameraIdentity?
+    private(set) var connection = ""
+    private(set) var pending: [Setting: UInt64] = [:]
+    private(set) var progress: String?
+    private(set) var check: ApertureCheck?
+    private(set) var presets: [CameraPreset]
+    private(set) var verifiedThisSession = false
+    var message: String?
+
+    @ObservationIgnored private var active: CameraSession?
+    @ObservationIgnored private var destination: Destination?
+    @ObservationIgnored private var resume: Resume?
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    @ObservationIgnored private var polling: Task<Void, Never>?
+    @ObservationIgnored private var current: Action?
+    @ObservationIgnored private var queue: [Action] = []
+    @ObservationIgnored private var backgrounded = false
+    @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+    @ObservationIgnored private var generation = 0
+
+    init(library: Library = Library()) {
+        self.library = library
+        presets = library.presets
+        check = library.lastCheck
+    }
+
+    var interactive: Bool { phase == .connected && progress == nil }
+    var ready: Bool { interactive && pending.isEmpty }
+    var availablePresets: [CameraPreset] {
+        presets.filter { $0.model == identity?.model && $0.movie == snapshot.movieMode }
+    }
+
+    var testStops: (Stop, Stop)? {
+        guard ready else { return nil }
+        return try? active?.apertureStops()
+    }
+
+    func value(_ control: Control) -> Stop {
+        control.stops.first { $0.value == pending[control.setting] } ?? control.current
+    }
+
+    func connectDirect() {
+        guard let host = route.gateway ?? WiFiRoute.suggestion() else {
+            message = "Join the camera’s Wi-Fi in Settings first. If you’re already connected, enter its router address under Connection options."
+            return
+        }
+        connect(Destination(address: host, login: nil, direct: true))
+    }
+
+    func connect(_ target: Destination) {
+        guard phase == .welcome, !backgrounded else { return }
+        resume = nil
+        open(target, resuming: nil)
+    }
+
+    private func open(_ target: Destination, resuming previous: Resume?) {
+        generation += 1
+        let token = generation
+        let reconnect = previous != nil
+        phase = reconnect ? .reconnecting : .connecting
+        message = nil
+        verifiedThisSession = false
+        opening = Task { [weak self] in
+            guard let self else { return }
+            var failure: Error = CameraError.offline
+            for attempt in 0..<(reconnect ? 3 : 1) {
+                if attempt > 0 {
+                    try? await Task.sleep(for: .seconds(attempt))
+                }
+                guard token == self.generation, !Task.isCancelled else { return }
+                var candidate: CameraSession?
+                do {
+                    let wire = try await WireLink.open(target, guid: self.library.initiator)
+                    let session = CameraSession(link: wire, claimed: previous?.claimed ?? false)
+                    if let previous, previous.identity.peer != wire.identity.peer {
+                        await wire.close()
+                        throw CameraError.otherBody
+                    }
+                    candidate = session
+                    try await session.refresh()
+                    guard token == self.generation, !Task.isCancelled else {
+                        _ = try? await session.disconnect()
+                        return
+                    }
+                    // only take dial priority in standby, and remember who owned it.
+                    if session.snapshot.canClaim {
+                        do { try await session.enableControls() }
+                        catch CameraError.offline { throw CameraError.offline }
+                        catch { self.message = "The camera kept control of its dials. You can retry below." }
+                    }
+                    guard token == self.generation, !Task.isCancelled else {
+                        _ = try? await session.disconnect()
+                        return
+                    }
+                    self.active = session
+                    self.destination = target
+                    self.identity = wire.identity
+                    self.connection = target.connection
+                    self.snapshot = session.snapshot
+                    self.phase = .connected
+                    self.resume = nil
+                    self.opening = nil
+                    UIApplication.shared.isIdleTimerDisabled = true
+                    self.finder.start(wire)
+                    self.startPolling()
+                    return
+                } catch {
+                    if let candidate { _ = try? await candidate.disconnect() }
+                    failure = error
+                    if error as? CameraError != .offline { break }
+                }
+            }
+            guard token == self.generation else { return }
+            self.reset()
+            self.message = failure.localizedDescription + (previous?.claimed == true ? " Check dial priority on the camera." : "")
+        }
+    }
+
+    func cancelConnection() {
+        guard phase == .connecting || phase == .reconnecting else { return }
+        generation += 1
+        opening?.cancel()
+        reset()
+    }
+
+    private func startPolling() {
+        polling?.cancel()
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(900))
+                guard !Task.isCancelled, let self, self.phase == .connected else { return }
+                if self.current == nil && self.queue.isEmpty { self.enqueue(.poll) }
+            }
+        }
+    }
+
+    func adjust(_ setting: Setting, to value: UInt64) {
+        guard interactive, snapshot.hasControl, let p = snapshot[setting.code],
+              setting.allows(value, for: p), pending[setting] != value else { return }
+        if pending[setting] == nil && p.current == value { return }
+        pending[setting] = value
+        // keep just the newest stop for each dial, including the final drag stop.
+        queue.removeAll { if case .update(let other, _) = $0 { return other == setting }; return false }
+        enqueue(.update(setting, value))
+    }
+
+    func claim() { if ready && snapshot.canClaim { enqueue(.claim) } }
+    func record(start: Bool) { if ready { enqueue(.record(start)) } }
+    func apply(_ preset: CameraPreset) { if ready { enqueue(.preset(preset)) } }
+    func verify(_ stops: (Stop, Stop)) { if ready { enqueue(.check(stops.0, stops.1)) } }
+    func retryPreview() { if let active, phase == .connected { finder.start(active.link) } }
+
+    private func enqueue(_ action: Action) {
+        guard phase == .connected else { return }
+        if action.exclusive {
+            switch action {
+            case .check: progress = "Checking aperture…"
+            case .claim: progress = "Enabling controls…"
+            case .record(let start): progress = start ? "Starting recording…" : "Stopping recording…"
+            case .preset: progress = "Applying preset…"
+            default: break
+            }
+        }
+        queue.append(action)
+        runNext()
+    }
+
+    private func runNext() {
+        guard current == nil, let session = active else { return }
+        if phase == .closing {
+            finishDisconnect(session)
+            return
+        }
+        guard phase == .connected, !queue.isEmpty else { return }
+        let action = queue.removeFirst()
+        current = action
+        Task {
+            do {
+                try await execute(action, on: session)
+                if case .update(let setting, let value) = action, pending[setting] == value {
+                    pending[setting] = nil
+                }
+            } catch {
+                if error as? CameraError == .offline && phase == .connected {
+                    handleDrop(session)
+                    return
+                }
+                if case .poll = action, error as? CameraError == .busy {
+                    // a recording format change may temporarily block a read.
+                } else {
+                    clearPending()
+                    let recovery: String
+                    if case .check = action, let check, !check.passed {
+                        recovery = " " + check.result
+                    } else { recovery = "" }
+                    message = error.localizedDescription + recovery
+                    if phase == .connected { try? await session.refresh() }
+                }
+            }
+            if action.exclusive { progress = nil }
+            snapshot = session.snapshot
+            current = nil
+            runNext()
+        }
+    }
+
+    private func execute(_ action: Action, on session: CameraSession) async throws {
+        switch action {
+        case .poll:
+            try await session.refresh()
+        case .update(let setting, let value):
+            try await session.set(setting, value: value)
+        case .claim:
+            try await session.enableControls()
+        case .record(let start):
+            try await session.record(start: start)
+        case .preset(let preset):
+            try await session.apply(preset)
+            message = "Applied “\(preset.name)”. All saved values confirmed."
+        case .check(let start, let next):
+            verifiedThisSession = false
+            try await session.checkAperture(connection: connection, expected: (start, next)) { receipt in
+                check = receipt
+                if receipt.stage == .moved { progress = receipt.result }
+                do { try library.store(receipt) }
+                catch { message = "Couldn’t save the check on this iPhone." }
+            }
+            verifiedThisSession = check?.passed == true
+            if verifiedThisSession, let check {
+                UIAccessibility.post(notification: .announcement, argument: check.result)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+        }
+    }
+
+    private func clearPending() {
+        pending = [:]
+        queue.removeAll()
+        progress = nil
+    }
+
+    private func handleDrop(_ session: CameraSession) {
+        guard let destination else { return }
+        let previous = Resume(target: destination, identity: session.link.identity, claimed: session.claimed)
+        let warning = current.map { action -> String? in
+            switch action {
+            case .check: return check?.result
+            case .record: return "Connection interrupted. Confirm the recording state on the camera."
+            case .update, .preset: return "Connection interrupted. Check the latest values before continuing."
+            default: return nil
+            }
+        } ?? nil
+        reset()
+        Task { await session.link.close() }
+        open(previous.target, resuming: previous)
+        message = warning
+    }
+
+    func disconnect() {
+        guard phase == .connected else { return }
+        phase = .closing
+        clearPending()
+        finder.stop()
+        polling?.cancel()
+        runNext()
+    }
+
+    private func finishDisconnect(_ session: CameraSession) {
+        active = nil
+        Task {
+            do {
+                try await session.disconnect()
+                if backgrounded, let destination {
+                    resume = Resume(target: destination, identity: session.link.identity, claimed: false)
+                }
+                reset(keepResume: true)
+            } catch {
+                reset()
+                message = "Wi-Fi disconnected. Check the camera’s dial priority before continuing."
+            }
+            endBackgroundTask()
+        }
+    }
+
+    private func reset(keepResume: Bool = false) {
+        UIApplication.shared.isIdleTimerDisabled = false
+        if !keepResume { resume = nil }
+        message = nil
+        opening = nil
+        active = nil
+        current = nil
+        destination = nil
+        identity = nil
+        snapshot = [:]
+        connection = ""
+        clearPending()
+        polling?.cancel()
+        finder.stop()
+        phase = .welcome
+    }
+
+    func suspend() {
+        backgrounded = true
+        if phase == .connecting || phase == .reconnecting {
+            cancelConnection()
+        } else if phase == .connected || phase == .closing {
+            if backgroundTask == .invalid {
+                backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Release camera") { [weak self] in
+                    Task { @MainActor in self?.endBackgroundTask() }
+                }
+            }
+            disconnect()
+        }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    func foreground() {
+        backgrounded = false
+        if let resume, phase == .welcome {
+            open(resume.target, resuming: resume)
+        }
+    }
+
+    func savePreset(name: String) {
+        guard ready, let identity else { return }
+        do {
+            let preset = try CameraPreset(name: name, model: identity.model, snapshot: snapshot)
+            presets.insert(preset, at: 0)
+            library.presets = presets
+        } catch { message = error.localizedDescription }
+    }
+
+    func deletePreset(_ id: UUID) {
+        presets.removeAll { $0.id == id }
+        library.presets = presets
+    }
+}
