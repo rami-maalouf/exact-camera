@@ -1,5 +1,7 @@
 # Camera Deck for iPhone
 
+On first launch, tap **Continue** to open camera setup or resume automatic connection to your saved Sony. To see the introduction again, choose **Connection help (?) → About Camera Deck** or **Camera settings → About Camera Deck**.
+
 ## What you can do
 
 Frame a shot with the live preview, then use the sliders to adjust aperture, shutter speed, ISO and brightness. Tap plus or minus to move one supported step. Save a preset for a recurring shoot. The Sony determines which controls are available in each mode. Recording starts only when you tap **Record**.

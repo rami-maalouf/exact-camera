@@ -83,8 +83,15 @@ struct CheckDetails: View {
 }
 
 struct AboutSection: View {
+    @State private var showingIntroduction = false
+
     var body: some View {
         Section("Camera Deck") {
+            Button("About Camera Deck") { showingIntroduction = true }
+                .sheet(isPresented: $showingIntroduction) {
+                    IntroductionView(actionTitle: "Done") { showingIntroduction = false }
+                        .modifier(DeckTheme())
+                }
             LabeledContent("Version", value: version)
             NavigationLink("Open source licenses") {
                 ScrollView {
