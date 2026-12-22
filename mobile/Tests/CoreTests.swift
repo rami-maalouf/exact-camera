@@ -151,9 +151,17 @@ private actor TestBody: CameraLink {
             let s = CameraSession(link: link)
             try await s.refresh()
             var stages: [ApertureCheck.Stage] = []
-            try await s.checkAperture(connection: "Fixture", expected: s.apertureStops()) { check in
+            let request = try ApertureCheck(identity: link.identity, connection: "Fixture", stops: s.apertureStops())
+            try lib.store(request)
+            precondition(lib.lastCheck?.stage == .requested && lib.lastCheck?.passed == false)
+            try await s.checkAperture(request) { check in
                 stages.append(check.stage)
                 try! lib.store(check)
+                if check.stage == .moved {
+                    let reloaded = Library(defaults: defaults, directory: dir).lastCheck!
+                    precondition(!reloaded.passed && !reloaded.result.contains("Restoring"))
+                    precondition(reloaded.result.contains(request.original.label))
+                }
             }
             precondition(stages == [.started, .moved, .restored])
             let fresh = Library(defaults: defaults, directory: dir)
@@ -173,10 +181,13 @@ private actor TestBody: CameraLink {
         let stops = try s.apertureStops()
         var receipt: ApertureCheck?
         func run() async throws {
-            try await s.checkAperture(connection: "Fixture", expected: stops) { receipt = $0 }
+            let request = ApertureCheck(identity: link.identity, connection: "Fixture", stops: stops)
+            receipt = request
+            try await s.checkAperture(request) { receipt = $0 }
         }
         await link.put(0xd21d, 1)
         await expect(.checkRecording, operation: run)
+        precondition(receipt?.stage == .requested && receipt?.passed == false)
         await link.put(0xd21d, 0)
         await link.put(0x5007, 800)
         await expect(.stale, operation: run)

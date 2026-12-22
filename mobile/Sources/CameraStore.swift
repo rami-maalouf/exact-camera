@@ -9,7 +9,7 @@ import UIKit
 
     private enum Action {
         case update(Setting, UInt64)
-        case poll, claim, record(Bool), check(Stop, Stop), preset(CameraPreset)
+        case poll, claim, record(Bool), check(ApertureCheck), preset(CameraPreset)
         var exclusive: Bool {
             switch self {
             case .update, .poll: false
@@ -179,7 +179,22 @@ import UIKit
     func claim() { if ready && snapshot.canClaim { enqueue(.claim) } }
     func record(start: Bool) { if ready { enqueue(.record(start)) } }
     func apply(_ preset: CameraPreset) { if ready { enqueue(.preset(preset)) } }
-    func verify(_ stops: (Stop, Stop)) { if ready { enqueue(.check(stops.0, stops.1)) } }
+    func verify(_ stops: (Stop, Stop)) {
+        guard ready, let identity else { return }
+        // replace the previous result before any network call, even if the
+        // connection drops on the first read or a pending poll.
+        let request = ApertureCheck(identity: identity, connection: connection, stops: stops)
+        verifiedThisSession = false
+        message = nil
+        saveCheck(request)
+        enqueue(.check(request))
+    }
+
+    private func saveCheck(_ receipt: ApertureCheck) {
+        check = receipt
+        do { try library.store(receipt) }
+        catch { message = "Couldn’t save the check on this iPhone." }
+    }
     func retryPreview() { if let active, phase == .connected { finder.start(active.link) } }
 
     private func enqueue(_ action: Action) {
@@ -249,13 +264,12 @@ import UIKit
         case .preset(let preset):
             try await session.apply(preset)
             message = "Applied “\(preset.name)”. All saved values confirmed."
-        case .check(let start, let next):
-            verifiedThisSession = false
-            try await session.checkAperture(connection: connection, expected: (start, next)) { receipt in
-                check = receipt
-                if receipt.stage == .moved { progress = receipt.result }
-                do { try library.store(receipt) }
-                catch { message = "Couldn’t save the check on this iPhone." }
+        case .check(let request):
+            try await session.checkAperture(request) { receipt in
+                saveCheck(receipt)
+                if receipt.stage == .moved {
+                    progress = "Confirmed \(receipt.target.label). Restoring \(receipt.original.label)…"
+                }
             }
             verifiedThisSession = check?.passed == true
             if verifiedThisSession, let check {
@@ -277,6 +291,9 @@ import UIKit
         let warning = current.map { action -> String? in
             switch action {
             case .check: return check?.result
+            case .poll:
+                if case .check(let request) = queue.first { return request.result }
+                return nil
             case .record: return "Connection interrupted. Confirm the recording state on the camera."
             case .update, .preset: return "Connection interrupted. Check the latest values before continuing."
             default: return nil

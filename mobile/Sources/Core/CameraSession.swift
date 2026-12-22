@@ -1,16 +1,24 @@
 import Foundation
 
 struct ApertureCheck: Codable, Sendable, Equatable {
-    enum Stage: String, Codable { case started, moved, restored, failed }
+    enum Stage: String, Codable { case requested, started, moved, restored, failed }
     let startedAt: Date
     let model: String
     let firmware: String
     let connection: String
     let original: Stop
     let target: Stop
-    var stage: Stage = .started
+    var stage: Stage = .requested
     var movedTo: UInt64?
     var finishedAt: UInt64?
+
+    init(identity: CameraIdentity, connection: String, stops: (Stop, Stop)) {
+        startedAt = Date()
+        model = identity.model
+        firmware = identity.firmware
+        self.connection = connection
+        (original, target) = stops
+    }
 
     var passed: Bool {
         stage == .restored && target.value != original.value &&
@@ -21,7 +29,10 @@ struct ApertureCheck: Codable, Sendable, Equatable {
         if passed {
             return "The camera confirmed \(original.label) → \(target.label) → \(original.label)."
         }
-        if stage == .moved { return "Confirmed \(target.label). Restoring \(original.label)…" }
+        if stage == .requested { return "The check stopped before any aperture change was sent." }
+        if stage == .moved {
+            return "Return to \(original.label) wasn’t confirmed. Check the aperture on the camera."
+        }
         return "Check the camera’s aperture. It started at \(original.label)."
     }
 }
@@ -179,13 +190,13 @@ struct PresetFailure: LocalizedError {
         return (start, next)
     }
 
-    func checkAperture(connection: String, expected: (Stop, Stop),
-                       progress: (ApertureCheck) -> Void) async throws {
+    func checkAperture(_ request: ApertureCheck, progress: (ApertureCheck) -> Void) async throws {
         try await refresh()
         let (start, next) = try apertureStops()
-        guard (start, next) == expected else { throw CameraError.stale }
-        var check = ApertureCheck(startedAt: Date(), model: link.identity.model, firmware: link.identity.firmware,
-                                  connection: connection, original: start, target: next)
+        guard request.stage == .requested, request.model == link.identity.model,
+              (start, next) == (request.original, request.target) else { throw CameraError.stale }
+        var check = request
+        check.stage = .started
         progress(check)
         var restoring = false
         do {
