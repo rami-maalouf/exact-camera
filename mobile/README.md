@@ -1,8 +1,10 @@
 # Camera Deck for iPhone
 
-## Assumptions and acceptance criteria
+## Direct camera control
 
-The target is an iPhone 16 Pro and a Sony ZV-E10 II (ZV-E10M2). The camera supplies Wi-Fi. HDMI can keep carrying video to the Cam Link. The phone owns the remote session, so both Macs can be off. A shared Wi-Fi network is optional.
+The Sony ZV-E10 II (ZV-E10M2) supplies Wi-Fi. HDMI can keep carrying video to the Cam Link. The phone owns the remote session, so both Macs can be off. A shared Wi-Fi network is optional.
+
+**Hardware check.** A user running version 1.0 (2) on an iPhone 16 Pro reported **Aperture verified** after connecting to the ZV-E10 II. This result covers aperture control and restoration. Video recording, simultaneous HDMI capture and sustained preview performance need separate checks on the intended setup.
 
 An end-to-end pass requires the physical phone to read the actual camera's model and current aperture, move one supported aperture step, confirm the result by reading the camera, restore the original value and confirm it again. The camera must be idle. Recording is always a separate, intentional action. A network simulator can exercise the interface and the wire protocol but cannot establish this hardware result.
 

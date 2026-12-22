@@ -1,6 +1,10 @@
 # Camera Deck for iPhone and Mac
 
-[Camera Deck for iPhone](mobile/README.md) controls one Sony camera over Wi-Fi. The private Mac build uses USB with Sony's Camera Remote SDK or macOS ImageCaptureCore. Both apps run locally. **The physical ZV-E10 II still needs a hardware test.**
+[Camera Deck for iPhone](mobile/README.md) controls the Sony directly over Wi-Fi. In a user-run test of version 1.0 (2), an iPhone 16 Pro showed **Aperture verified** on the ZV-E10 II. The private Mac build uses USB with Sony's Camera Remote SDK or macOS ImageCaptureCore. Its USB controls still need a physical camera test.
+
+## Connect the iPhone
+
+Start with [the three Wi-Fi steps](mobile/README.md#first-connection). The phone and camera do not need a computer, router or USB cable. Once connected, the aperture, shutter, ISO and brightness controls show what the current camera mode allows. For a stream, leave HDMI on the Cam Link and check the image in OBS before going live. The aperture check does not verify HDMI or recording.
 
 ## Connect the MacBook
 
@@ -16,7 +20,7 @@ Click **Disconnect** before unplugging. If Camera Deck took control of the expos
 | --- | --- |
 | Set up a take | Connect the camera to the MacBook Pro with a USB-C data cable. Select **Remote Shoot (PC Remote)** on the camera. No second computer is required. |
 | Use the camera as a USB webcam | Set movie exposure first, disconnect in Camera Deck, reconnect the cable and select **Live Stream (USB Streaming)**. Check the actual feed before going live. |
-| Adjust exposure throughout a stream | Test clean HDMI into a capture device for OBS, keeping USB-C free for PC Remote. This combination still needs a trial on the intended rig. |
+| Adjust exposure throughout a stream | Send clean HDMI to the capture device for OBS. Choose one control path, either iPhone Wi-Fi or Mac USB. Test the combination on the intended rig before going live. |
 | Control from an iPhone | Join the Sony's Wi-Fi, open [Camera Deck](mobile/README.md) and tap **Connect Camera**. Close other camera remotes before connecting. |
 
 Sony documents [USB and Wi-Fi remote shooting](https://helpguide.sony.net/ilc/2430/v1/en/contents/0903_pc_remote_function.html), [HDMI with separate remote control](https://helpguide.sony.net/promobile/mc/v1/en/contents/connecting_hdmi_uvc.html), and the restrictions of [USB Streaming](https://helpguide.sony.net/ilc/2430/v1/en/contents/211h_usb_streaming.html). USB Streaming disables remote shooting, smartphone control, Bluetooth and Picture Profile. The stream has its own output resolution and frame rate. On-camera controls remain useful while streaming.
@@ -67,7 +71,7 @@ bash tools/usb/test.sh
 
 `test mac` drives the Mac UI in demo mode. Exact's `verify` exercises the shared view on the web, including largest text, light and dark appearances. Neither opens hardware. The protocol and Swift tests cover delayed confirmation, negative EV, malformed messages, driver switching, a stopped helper, reconnect and quit. The USB tests also send simulated binary responses through the property decoder and session. Packaging runs the actual SDK controller's formatters against synthetic property bytes. These tests do not establish camera latency or real device behavior.
 
-## First camera session
+## First Mac USB session
 
 1. Note the firmware, lens, starting movie settings and available card space. Check the baseline in Sony's app, close it and unplug the phone. Open the USB build on the MacBook with the mini off.
 2. Check every displayed value against the camera LCD. Use [Shoot Mode](https://helpguide.sony.net/ilc/2430/v1/en/contents/221h_shootingmode.html) to try A, S and M. Check locked controls and compare manual ISO with Auto ISO.
